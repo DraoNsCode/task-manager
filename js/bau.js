@@ -3,6 +3,8 @@ const app = document.getElementById('app');
 
 /** Alle Wege zwischen den Bildschirmen. Jede Datei trägt ihre eigenen ein, so braucht keine die andere zu kennen. */
 export const geh = {};
+/** Ruhig: Auf diesem Bildschirm ist nichts angefangen, die App darf ihn von sich aus erneuern. */
+export const schirm = { ruhig: false };
 
 /** h('p', { class: 'leise' }, 'Text', kind) */
 export function h(art, werte, ...kinder) {
@@ -13,23 +15,25 @@ export function h(art, werte, ...kinder) {
     else if (v === true) e.setAttribute(k, '');
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
-  e.append(...kinder.flat().filter((x) => x != null && x !== false));
+  e.append(...kinder.flat(Infinity).filter((x) => x != null && x !== false));
   return e;
 }
 
 /** Neuer Bildschirm: oben anfangen, Überschrift vorlesen lassen */
 export function zeige(...teile) {
+  schirm.ruhig = false;
   document.querySelector('dialog')?.remove();
-  app.replaceChildren(...teile.flat().filter(Boolean));
+  app.replaceChildren(...teile.flat(Infinity).filter(Boolean));
   scrollTo(0, 0);
   const titel = app.querySelector('h1');
   if (titel) { titel.tabIndex = -1; titel.focus({ preventScroll: true }); }
 }
 /** Derselbe Bildschirm mit neuem Inhalt: Stelle und Fokus bleiben */
 export function erneuere(...teile) {
+  schirm.ruhig = false;
   document.querySelector('dialog')?.remove();
   const stelle = scrollY, marke = document.activeElement?.dataset?.marke;
-  app.replaceChildren(...teile.flat().filter(Boolean));
+  app.replaceChildren(...teile.flat(Infinity).filter(Boolean));
   scrollTo(0, stelle);
   if (marke) app.querySelector(`[data-marke="${CSS.escape(marke)}"]`)?.focus({ preventScroll: true });
 }
@@ -41,7 +45,7 @@ export const link = (text, onclick, werte) => h('button', { class: 'link', type:
 export const zurueck = (onclick, text = 'Zurück') => h('div', { class: 'zurueck' }, link(text, onclick));
 export const haken = (an = true) => h('span', { class: an ? 'kreis an' : 'kreis', 'aria-hidden': 'true' });
 /** Zweiter Knopfdruck, während der erste noch läuft, tut nichts */
-export const einmal = (tun) => { let laeuft = false; return async (...a) => { if (laeuft) return; laeuft = true; try { await tun(...a); } finally { laeuft = false; } }; };
+export const einmal = (tun) => { let laeuft = false; return async (...a) => { if (laeuft) return; laeuft = true; try { return await tun(...a); } finally { laeuft = false; } }; };
 
 /** Nachfrage von unten. knoepfe: [Text, Art, was dann passiert] */
 export function frage(titel, text, knoepfe) {

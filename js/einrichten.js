@@ -59,7 +59,7 @@ geh.einrichten = () => {
   code.addEventListener('keydown', (e) => { if (e.key === 'Enter') los(); });
   zeige(
     h('h1', { class: 'weit' }, 'Jeden Morgen um 9 kommt dein Zettel.'),
-    h('p', { class: 'gross-text' }, 'Dafür brauche ich einmal deinen Code und deine Erlaubnis.'),
+    h('p', { class: 'gross-text' }, 'Sonntags um 21 Uhr planst du dazu die Woche. Dafür brauche ich einmal deinen Code und deine Erlaubnis.'),
     h('div', { class: 'feld' }, h('label', { for: 'code' }, 'Dein Code'), code,
       h('span', { class: 'leise' }, 'Er gilt nur einmal. So kann sich kein fremdes Gerät eintragen.')),
     meldung,
@@ -90,7 +90,7 @@ geh.eingerichtet = () => {
 geh.mitteilungen = async () => {
   const heim = zurueck(() => geh.alle(true));
   if (!(await wecker.istAngemeldet())) {
-    return zeige(heim, blatt(h('h1', null, 'Mitteilungen sind aus.'), h('p', null, 'Zum Einschalten brauchst du einen neuen Code. Sag Claude Bescheid.')),
+    return zeige(heim, blatt(h('h1', null, 'Mitteilungen sind aus.'), h('p', null, 'Zum Einschalten brauchst du einen neuen Code. Sag Claude Bescheid. Bis dahin holt die App auch keine Aufgaben ab, die Claude dir hinlegt.')),
       unten(wecker.kannMitteilungen() && knopf('Ich habe einen Code', geh.einrichten)));
   }
   const liste = h('div', null, h('p', { class: 'leise' }, 'Einen Moment …'));
@@ -103,16 +103,17 @@ geh.mitteilungen = async () => {
     blatt(h('h1', null, 'Mitteilungen'), liste),
     meldung,
     unten(probeKnopf(meldung, 'hell'),
-      link('Ausschalten', () => frage('Mitteilungen ausschalten?', 'Zum Wiedereinschalten brauchst du einen neuen Code. Deine Aufgaben bleiben.', [['Ausschalten', 'grau', ausschalten], ['An lassen', '']]))),
+      link('Ausschalten', () => frage('Mitteilungen ausschalten?', 'Zum Wiedereinschalten brauchst du einen neuen Code. Deine Aufgaben bleiben, aber neue von Claude kommen dann nicht mehr an.', [['Ausschalten', 'grau', ausschalten], ['An lassen', '']]))),
   );
   try {
     const { verlauf } = await wecker.stand();
     const geoeffnet = (await lies('geoeffnet')) ?? {};
-    const morgens = verlauf.filter((v) => v.art === 'morgens').reverse();
+    const morgens = verlauf.filter((v) => v.art !== 'probe').reverse();
+    const auf = (v) => geoeffnet[v.art === 'sonntag' ? `${v.tag} abends` : v.tag];
     liste.replaceChildren(morgens.length
       ? h('ul', { class: 'verlauf' }, morgens.map((v) => h('li', null,
         h('b', null, tagLang(v.tag)),
-        h('span', { class: 'leise' }, (v.ok ? `Um ${v.uhr} geschickt` : `Um ${v.uhr} nicht zugestellt`) + (geoeffnet[v.tag] ? `, um ${geoeffnet[v.tag]} geöffnet` : '')))))
+        h('span', { class: 'leise' }, (v.ok ? `Um ${v.uhr} geschickt` : `Um ${v.uhr} nicht zugestellt`) + (auf(v) ? `, um ${auf(v)} geöffnet` : '')))))
       : h('p', null, `${naechstesMal()} um 9 kommt die erste. Hier siehst du dann, ob jede angekommen ist.`));
   } catch (e) { liste.replaceChildren(h('p', null, fehlertext(e))); }
 };

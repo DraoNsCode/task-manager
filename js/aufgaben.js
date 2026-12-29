@@ -1,8 +1,8 @@
 // Aufgaben hereinholen und pflegen: reinwerfen, einfügen, einsortieren, aussuchen, Schritte, Liste, ändern, sichern
-import { blatt, einmal, erneuere, frage, geh, h, haken, knopf, link, unten, zeige, zurueck } from './bau.js';
+import { blatt, einmal, erneuere, frage, geh, h, haken, knopf, link, schirm, unten, zeige, zurueck } from './bau.js';
 import * as r from './regeln.js';
 import { dateiname, oeffne, packe } from './sicherung.js';
-import { bisText, tagLang, zettelTag } from './tage.js';
+import { bisText, tagKurz, tagLang, zettelTag } from './tage.js';
 import { aendere, ersetze, stand } from './vorrat.js';
 
 const heim = () => (stand.zettel ? geh.zettel() : geh.start());
@@ -18,18 +18,24 @@ const terminfeld = (bis) => {
 };
 const kachel = (art, onclick) => h('button', { type: 'button', class: `kachel ${art}`, onclick },
   h('b', null, art === 'klein' ? 'Klein' : 'Groß'), h('span', null, art === 'klein' ? 'In einem Rutsch erledigt' : 'Braucht mehrere Schritte'));
+/** „Kommt wieder“: nie, jede Woche, … */
+const wiederfeld = (wert, onchange) => {
+  const feld = h('select', { id: 'wieder', onchange: () => onchange?.(feld.value) }, h('option', { value: '' }, 'nie'), Object.entries(r.WIEDER).map(([k, w]) => h('option', { value: k }, w.name)));
+  feld.value = wert ?? '';
+  return [feld, h('div', { class: 'termin' }, h('label', { for: 'wieder' }, 'Kommt wieder'), h('span', { class: 'wahlfeld' }, feld))];
+};
 const gewaehlte = () => r.offene(stand, 'gross').filter((a) => a.gewaehlt);
 
 // ---------- Zum ersten Mal hier ----------
 
-geh.leer = () => zeige(
+geh.leer = () => { zeige(
   blatt(h('h1', null, 'Dein Zettel ist noch leer.'),
     h('p', null, 'Hol zuerst deine alten Aufgaben herein. Du fügst sie auf einmal ein, danach tippst du bei jeder nur an, ob sie klein oder groß ist.')),
   unten(
     knopf('Mehrere Aufgaben einfügen', () => geh.einfuegen(geh.leer)),
     knopf('Eine Aufgabe reinwerfen', () => geh.reinwerfen(), 'hell'),
     link('Sicherung laden', () => geh.sicherung(geh.leer))),
-);
+); schirm.ruhig = true; };
 
 // ---------- Eine Aufgabe reinwerfen ----------
 
@@ -61,7 +67,8 @@ function gespeichert(id) {
     : a.art === 'gross' ? 'liegt jetzt bei den großen Aufgaben.' : 'liegt jetzt im Vorrat und kommt an einem passenden Tag auf den Zettel.';
   zeige(
     zurueck(heim, heimText()),
-    h('div', { class: 'mitte' }, h('h1', null, 'Gespeichert.'), h('p', { class: 'gross-text' }, `„${a.text}“ ${folge}`)),
+    h('div', { class: 'mitte' }, h('h1', null, 'Gespeichert.'), h('p', { class: 'gross-text' }, `„${a.text}“ ${folge}`),
+      a.art === 'klein' && wiederfeld(a.wieder, (wieder) => aendere((s) => r.aendere(s, id, { bis: a.bis, wieder })))[1]),
     unten(
       knopf('Noch eine Aufgabe', () => geh.reinwerfen()),
       a.art === 'klein' && z && !z.ende && !drauf && knopf('Gleich auf den Zettel für heute', () => { aendere((s) => r.aufDenZettel(s, id)); geh.zettel(); }, 'hell'),
@@ -100,14 +107,14 @@ geh.einfuegen = (woher = () => geh.alle()) => {
 };
 
 /** Eine nach der anderen: klein oder groß? Der Rest wartet, wenn man aufhört. */
-geh.sortieren = (verlauf = []) => {
+geh.sortieren = (verlauf = [], dann = null) => {
   const offen = r.unsortierte(stand), a = offen[0];
   const letzte = verlauf.at(-1);
   const einenZurueck = letzte && link('Einen zurück', () => {
     aendere((s) => (letzte.weg ? s.aufgaben.unshift(letzte.weg) : r.sortiere(s, letzte.id, null)));
     // Wieder nach vorn, damit dieselbe Aufgabe noch einmal gefragt wird
     aendere((s) => { const id = letzte.weg?.id ?? letzte.id; s.aufgaben.sort((x, y) => (y.id === id) - (x.id === id)); });
-    geh.sortieren(verlauf.slice(0, -1));
+    geh.sortieren(verlauf.slice(0, -1), dann);
   });
   if (!a) {
     aendere(r.fuelleNach);
@@ -116,34 +123,35 @@ geh.sortieren = (verlauf = []) => {
     return zeige(
       h('div', { class: 'mitte' }, h('h1', null, 'Alles einsortiert.'),
         h('p', { class: 'gross-text' }, `Neu im Vorrat: ${k} kleine und ${g === 1 ? '1 große Aufgabe' : `${g} große Aufgaben`}.`)),
-      unten(
+      dann ? unten(knopf('Weiter', dann), einenZurueck) : unten(
         grosses && knopf('Großes für diese Woche aussuchen', () => geh.auswahl()),
         knopf(stand.zettel ? 'Zum Zettel' : 'Zum Zettel für heute', geh.start, grosses ? 'hell' : ''),
         einenZurueck),
     );
   }
-  const nimm = (art) => () => { aendere((s) => r.sortiere(s, a.id, art)); geh.sortieren([...verlauf, { id: a.id, art }]); };
+  const nimm = (art) => () => { aendere((s) => r.sortiere(s, a.id, art)); geh.sortieren([...verlauf, { id: a.id, art }], dann); };
   zeige(
     h('div', { class: 'oben' }, h('span', { class: 'datum' }, 'Deine neuen Aufgaben'), h('span', { class: 'leise' }, offen.length === 1 ? 'die letzte' : `noch ${offen.length}`)),
     h('div', { class: 'blatt einzeln' }, h('div', null, h('h1', null, a.text))),
     h('p', { class: 'gross-text' }, 'Ist das klein oder groß?'),
     h('div', { class: 'kacheln' }, kachel('klein', nimm('klein')), kachel('gross', nimm('gross'))),
-    h('div', { class: 'oben' }, link('Brauche ich nicht mehr', () => { aendere((s) => r.loesche(s, a.id)); geh.sortieren([...verlauf, { weg: a }]); }, { class: 'link links' }), einenZurueck),
-    unten(link('Später weitermachen', () => (stand.zettel ? geh.zettel() : geh.zeit()))),
+    h('div', { class: 'oben' }, link('Brauche ich nicht mehr', () => { aendere((s) => r.loesche(s, a.id)); geh.sortieren([...verlauf, { weg: a }], dann); }, { class: 'link links' }), einenZurueck),
+    unten(link(dann ? 'Überspringen' : 'Später weitermachen', dann ?? (() => (stand.zettel ? geh.zettel() : geh.zeit())))),
   );
 };
 
 // ---------- Großes für die Woche ----------
 
-geh.auswahl = () => {
+/** Beim Planen der Woche kommt sie mit eigener Überschrift und eigenem Weg danach (woche.js). */
+geh.auswahl = (woche = null) => {
   const an = new Set(gewaehlte().map((a) => a.id));
   let voll = false;
   const male = (wie) => {
-    const grosse = r.offene(stand, 'gross');
+    const grosse = r.offene(stand, 'gross').filter((a) => !r.ruht(a, zettelTag()));
+    const zahl = `${an.size} von höchstens ${r.HOECHSTENS_GROSSE}`;
     wie(
-      zurueck(heim, heimText()),
-      h('div', { class: 'oben' }, h('span', { class: 'datum' }, 'Deine großen Aufgaben'), h('span', { class: 'leise' }, `${an.size} von höchstens ${r.HOECHSTENS_GROSSE}`)),
-      h('h1', null, 'Was ist dir diese Woche wichtig?'),
+      woche ? woche.oben(zahl) : [zurueck(heim, heimText()), h('div', { class: 'oben' }, h('span', { class: 'datum' }, 'Deine großen Aufgaben'), h('span', { class: 'leise' }, zahl))],
+      h('h1', null, woche?.titel ?? 'Was ist dir diese Woche wichtig?'),
       h('div', { class: 'wahl' }, grosse.map((a) => h('button', { type: 'button', 'aria-pressed': String(an.has(a.id)), 'data-marke': a.id, onclick: () => {
         voll = !an.has(a.id) && an.size >= r.HOECHSTENS_GROSSE;
         if (an.has(a.id)) an.delete(a.id); else if (!voll) an.add(a.id);
@@ -151,28 +159,30 @@ geh.auswahl = () => {
       } }, haken(an.has(a.id)), h('span', null, a.text, a.bis && h('span', { class: 'zusatz' }, bisText(a.bis, zettelTag())))))),
       h('p', { class: 'meldung', role: 'status' }, voll ? `Mehr als ${r.HOECHSTENS_GROSSE} wird zu viel. Nimm erst eine heraus.` : ''),
       unten(knopf('Weiter', () => {
+        if (an.size > r.HOECHSTENS_GROSSE) { voll = true; male(erneuere); return; }
         aendere((s) => r.waehle(s, [...an]));
         const fragen = gewaehlte().filter((a) => !a.schritt || a.schrittFertig).map((a) => a.id);
-        const naechste = (i) => () => (i < fragen.length ? geh.schritt(fragen[i], naechste(i + 1), fragen.length > 1 ? `${i + 1} von ${fragen.length}` : '') : geh.start());
+        const naechste = (i) => () => (i < fragen.length ? geh.schritt(fragen[i], naechste(i + 1), fragen.length > 1 ? `${i + 1} von ${fragen.length}` : '', { wort: 'Überspringen' }) : (woche?.dann ?? geh.start)());
         naechste(0)();
-      })),
+      }), woche?.spaeter()),
     );
   };
   male(zeige);
 };
 
 /** Fragt nach dem ersten oder nächsten kleinen Schritt */
-geh.schritt = (id, dann, zaehler = '') => {
+geh.schritt = (id, dann, zaehler = '', { wort = '', kleiner = false } = {}) => {
   const a = r.finde(stand, id);
   const danach = a.schrittFertig, heute = stand.zettel?.posten.some((p) => p.id === id && p.fertig);
   const meldung = h('p', { class: 'meldung', role: 'alert' });
   const feld = eingabe({ id: 'schritt', class: 'eingabe', oninput: () => { meldung.textContent = ''; } });
   const antwort = (titel, text) => zeige(h('div', { class: 'mitte' }, h('h1', null, titel), h('p', { class: 'gross-text' }, text)), unten(knopf('Weiter', dann)));
   zeige(
-    zurueck(dann, zaehler || stand.zettel ? (zaehler ? 'Überspringen' : 'Zurück zum Zettel') : 'Zurück'),
+    zurueck(dann, wort || (kleiner ? 'Überspringen' : stand.zettel ? 'Zurück zum Zettel' : 'Zurück')),
     h('div', { class: 'oben' }, h('span', { class: 'marke' }, a.text), zaehler && h('span', { class: 'leise' }, zaehler)),
     danach && h('p', { class: 'erledigt' }, haken(), h('span', null, `Erledigt: ${a.schritt || a.text}`)),
-    h('h1', { class: 'mittel' }, h('label', { for: 'schritt' }, `Was ist der ${danach ? 'nächste' : 'erste'} kleine Schritt?`)),
+    h('h1', { class: 'mittel' }, h('label', { for: 'schritt' }, kleiner && a.schritt ? 'Was wäre ein kleinerer Schritt?' : `Was ist der ${danach ? 'nächste' : 'erste'} kleine Schritt?`)),
+    kleiner && a.schritt && !danach && h('p', null, `Bisher: ${a.schritt}`),
     h('p', { class: 'leise' }, heute ? 'Er kommt frühestens morgen auf deinen Zettel.' : 'So klein, dass du ihn an einem Tag schaffst. Nur dieser Schritt kommt auf deinen Zettel.'),
     feld,
     knopf('Merken', () => {
@@ -198,18 +208,21 @@ geh.alle = (behalte = false) => {
   const eintrag = (a) => h('button', { type: 'button', onclick: () => geh.aendern(a.id) },
     h('span', null, h('span', { class: 'text' }, a.text), zusatz(a) && h('span', { class: 'zusatz' }, zusatz(a))), h('span', { class: 'pfeil', 'aria-hidden': 'true' }));
   const zusatz = (a) => (a.erledigt ? `Erledigt am ${tagLang(a.erledigt)}` : [
+    r.ruht(a, heute) ? `Ab ${tagKurz(a.ruhtBis)}` : '',
     a.art === 'gross' && a.schritt && !a.schrittFertig ? `Als Nächstes: ${a.schritt}` : '',
+    a.wieder ? r.WIEDER[a.wieder].name.replace(/^./, (b) => b.toUpperCase()) : '',
     a.bis ? bisText(a.bis, heute).replace(/^./, (b) => b.toUpperCase()) : ''].filter(Boolean).join(' · '));
   const gruppe = (titel, art, xs, knopfchen) => xs.length > 0 && h('section', null,
     h('div', { class: 'oben' }, h('h2', { class: art }, titel), knopfchen), h('div', { class: 'eintraege' }, xs.map(eintrag)));
   function fuelle() {
-    const w = suche.trim().toLocaleLowerCase('de');
+    const w = suche.trim().toLocaleLowerCase('de'), wach = (a) => !r.ruht(a, heute);
     const passt = (a) => !w || `${a.text} ${a.schritt}`.toLocaleLowerCase('de').includes(w);
     const nachName = (x, y) => x.text.localeCompare(y.text, 'de');
     const neu = r.unsortierte(stand).filter(passt);
-    const gross = r.offene(stand, 'gross').filter(passt).sort((x, y) => y.gewaehlt - x.gewaehlt || nachName(x, y));
+    const gross = r.offene(stand, 'gross').filter(passt).filter(wach).sort((x, y) => y.gewaehlt - x.gewaehlt || nachName(x, y));
     const diese = gross.filter((a) => a.gewaehlt), andere = gross.filter((a) => !a.gewaehlt);
-    const klein = r.offene(stand, 'klein').filter(passt).sort((x, y) => (x.bis ?? '9').localeCompare(y.bis ?? '9') || nachName(x, y));
+    const pause = r.offene(stand).filter(passt).filter((a) => a.art && !wach(a)).sort((x, y) => x.ruhtBis.localeCompare(y.ruhtBis));
+    const klein = r.offene(stand, 'klein').filter(passt).filter(wach).sort((x, y) => (x.bis ?? '9').localeCompare(y.bis ?? '9') || nachName(x, y));
     const fertig = stand.aufgaben.filter((a) => a.erledigt && passt(a)).sort((x, y) => y.erledigt.localeCompare(x.erledigt)).slice(0, w ? 50 : 20);
     const aussuchen = link(diese.length ? 'Ändern' : 'Aussuchen', () => geh.auswahl());
     const teile = [
@@ -217,6 +230,7 @@ geh.alle = (behalte = false) => {
       gruppe('Groß, diese Woche', 'gross', diese, aussuchen),
       gruppe(diese.length ? 'Groß, später' : 'Groß', 'gross', andere, !diese.length && aussuchen),
       gruppe('Klein', 'klein', klein),
+      gruppe('Kommt später wieder', 'pause', pause),
       fertig.length > 0 && h('details', { open: Boolean(w) }, h('summary', null, 'Zuletzt erledigt'), h('div', { class: 'eintraege' }, fertig.map(eintrag))),
     ].filter(Boolean);
     liste.replaceChildren(...(teile.length ? teile : [h('p', null, w ? 'Dazu gibt es keine Aufgabe.' : 'Noch keine Aufgaben.')]));
@@ -227,7 +241,7 @@ geh.alle = (behalte = false) => {
     h('h1', null, 'Alle Aufgaben'),
     stand.aufgaben.length > 7 && h('input', { type: 'search', class: 'suche', 'aria-label': 'Aufgaben durchsuchen', placeholder: 'Suchen', autocomplete: 'off', value: suche, oninput: (e) => { suche = e.target.value; fuelle(); } }),
     liste,
-    unten(h('div', { class: 'wege' }, link('Mehrere einfügen', () => geh.einfuegen()), link('Sicherung', () => geh.sicherung()), link('Mitteilungen', () => geh.mitteilungen()))),
+    unten(h('div', { class: 'wege vier' }, link('Mehrere einfügen', () => geh.einfuegen()), link('Rückblick', () => geh.rueckblick()), link('Sicherung', () => geh.sicherung()), link('Mitteilungen', () => geh.mitteilungen()))),
   );
 };
 
@@ -238,7 +252,8 @@ geh.aendern = (id) => {
     ['Löschen', 'grau', () => { aendere((s) => r.loesche(s, id)); fertig(); }], ['Behalten', '']]));
   if (a.erledigt) {
     return zeige(zurueck(fertig), h('p', { class: 'erledigt' }, haken(), h('span', null, `Erledigt am ${tagLang(a.erledigt)}`)), h('h1', null, a.text),
-      a.schritte.length > 0 && h('div', { class: 'karte' }, h('h2', null, 'Deine Schritte'), a.schritte.map((s) => h('span', { class: 'text' }, s.text))),
+      a.wieder && h('p', null, `Kommt am ${tagKurz(r.WIEDER[a.wieder].ab(a.erledigt))} wieder.`),
+      a.art === 'gross' && a.schritte.length > 0 && h('div', { class: 'karte' }, h('h2', null, 'Deine Schritte'), a.schritte.map((s) => h('span', { class: 'text' }, s.text))),
       unten(knopf('Doch noch offen', () => { aendere((s) => r.oeffneWieder(s, id)); fertig(); }, 'hell'), loeschen));
   }
   let art = a.art;
@@ -247,19 +262,22 @@ geh.aendern = (id) => {
   const schritt = eingabe({ id: 'naechster', class: 'eingabe', value: schrittVorher });
   const schrittFeld = h('div', { class: 'feld' }, h('label', { for: 'naechster' }, 'Nächster kleiner Schritt'), schritt);
   const [termin, terminReihe] = terminfeld(a.bis);
+  const [wieder, wiederReihe] = wiederfeld(a.wieder);
+  const pause = r.ruht(a, zettelTag()) && h('div', { class: 'termin' }, h('span', null, `Kommt erst ab ${tagKurz(a.ruhtBis)} wieder auf den Zettel`),
+    link('Jetzt schon', () => { aendere((s) => r.beendePause(s, id)); fertig(); }));
   const wahl = Object.entries({ klein: 'Klein', gross: 'Groß' }).map(([k, name]) => h('button', { type: 'button', class: `art ${k}`, onclick: () => { art = k; zeigeArt(); } }, name));
-  const zeigeArt = () => { wahl.forEach((w) => w.setAttribute('aria-pressed', String(w.classList.contains(art)))); schrittFeld.hidden = art !== 'gross'; };
+  const zeigeArt = () => { wahl.forEach((w) => w.setAttribute('aria-pressed', String(w.classList.contains(art)))); schrittFeld.hidden = art !== 'gross'; wiederReihe.hidden = art !== 'klein'; };
   zeigeArt();
   zeige(
     zurueck(fertig),
     h('h1', null, 'Aufgabe ändern'),
     h('div', { class: 'feld' }, h('label', { for: 'name' }, 'Was ist zu tun?'), text),
     h('div', { class: 'zwei', role: 'group', 'aria-label': 'Klein oder groß' }, wahl),
-    schrittFeld, terminReihe,
+    schrittFeld, terminReihe, wiederReihe, pause,
     unten(
       knopf('Speichern', () => {
         const neuerSchritt = schritt.value.trim() !== schrittVorher ? schritt.value : undefined;
-        aendere((s) => { r.aendere(s, id, { text: text.value, art, bis: termin.value, schritt: neuerSchritt }); r.nimmFaelligeAuf(s); });
+        aendere((s) => { r.aendere(s, id, { text: text.value, art, bis: termin.value, schritt: neuerSchritt, wieder: wieder.value }); r.nimmFaelligeAuf(s); });
         fertig();
       }),
       knopf('Ist schon erledigt', () => { aendere((s) => r.erledige(s, id, zettelTag())); fertig(); }, 'hell'),
@@ -269,30 +287,33 @@ geh.aendern = (id) => {
 
 // ---------- Sicherung ----------
 
+/** Muss direkt aus einem Tipp heraus aufgerufen werden. Gibt „ok“, „abgebrochen“ oder „fehler“ zurück. */
+export const sichereDatei = einmal(async () => {
+  const tag = zettelTag();
+  const datei = new File([packe({ ...stand, gesichert: tag }, tag)], dateiname(tag), { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [datei] })) await navigator.share({ files: [datei] });
+    else {
+      const adresse = URL.createObjectURL(datei);
+      h('a', { href: adresse, download: datei.name }).click();
+      setTimeout(() => URL.revokeObjectURL(adresse), 60000);
+    }
+  } catch (e) { return e.name === 'AbortError' ? 'abgebrochen' : 'fehler'; }
+  aendere((s) => { s.gesichert = tag; });
+  return 'ok';
+});
+
 geh.sicherung = (woher = () => geh.alle()) => {
   const meldung = h('p', { class: 'meldung', role: 'alert' });
   const wann = h('b', null);
   const zeigeWann = () => { wann.textContent = !stand.gesichert ? 'Noch nie' : stand.gesichert === zettelTag() ? 'Heute' : tagLang(stand.gesichert); };
   zeigeWann();
 
-  const sichern = einmal(async () => {
-    const tag = zettelTag();
-    const datei = new File([packe({ ...stand, gesichert: tag }, tag)], dateiname(tag), { type: 'application/json' });
+  const sichern = async () => {
     meldung.textContent = '';
-    try {
-      if (navigator.canShare?.({ files: [datei] })) await navigator.share({ files: [datei] });
-      else {
-        const adresse = URL.createObjectURL(datei);
-        h('a', { href: adresse, download: datei.name }).click();
-        setTimeout(() => URL.revokeObjectURL(adresse), 60000);
-      }
-    } catch (e) {
-      if (e.name !== 'AbortError') meldung.textContent = 'Das hat nicht geklappt. Versuch es gleich noch einmal.';
-      return;
-    }
-    aendere((s) => { s.gesichert = tag; });
+    if (await sichereDatei() === 'fehler') meldung.textContent = 'Das hat nicht geklappt. Versuch es gleich noch einmal.';
     zeigeWann();
-  });
+  };
 
   const wahl = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
     const [datei] = wahl.files;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as r from '../js/regeln.js';
 import { dateiname, oeffne, packe } from '../js/sicherung.js';
-import { bisText, istTag, plusTage, tageBis, zettelTag } from '../js/tage.js';
+import { bisText, istSonntag, istTag, montagVon, plusMonate, plusTage, spanne, tageBis, zettelTag } from '../js/tage.js';
 
 const MO = '2027-01-04', DI = '2027-01-05', MI = '2027-01-06';
 function vorrat({ klein = 6, gross = 0 } = {}) {
@@ -255,4 +255,141 @@ test('Tage rechnen, auch über Zeitumstellung, Jahreswechsel und Mitternacht', (
   assert.equal(zettelTag(new Date(2027, 0, 5, 4, 0)), DI);
   assert.deepEqual([MO, DI, MI, '2027-01-08', '2027-01-20', '2027-01-02'].map((t) => bisText(t, MO)),
     ['bis heute', 'bis morgen', 'bis Mittwoch', 'bis Freitag', 'bis 20. Januar', 'eigentlich bis 2. Januar']);
+});
+
+test('Wochen, Monate und Spannen', () => {
+  assert.equal(istSonntag('2027-01-03'), true);
+  assert.equal(montagVon('2027-01-03'), '2026-12-28');
+  assert.equal(montagVon(MO), MO);
+  assert.equal(plusMonate('2027-01-31', 1), '2027-02-28');
+  assert.equal(plusMonate('2026-11-30', 3), '2027-02-28');
+  assert.equal(spanne(MO, '2027-01-10'), '4. bis 10. Januar');
+  assert.equal(spanne('2026-12-28', '2027-01-03'), '28. Dezember bis 3. Januar');
+});
+
+test('Wiederkehrendes ruht nach dem Abhaken und kommt dann zuerst dran', () => {
+  const s = vorrat({ klein: 3 });
+  const a = r.legeAn(s, { text: 'Müll', art: 'klein' }, '2026-11-01');
+  r.aendere(s, a.id, { bis: MO, wieder: 'woche' });
+  r.stelleZettel(s, 'wenig', MO);
+  assert.deepEqual(texte(s), ['Müll']);
+  r.hakeAb(s, a.id);
+  assert.equal(r.ansicht(s)[0].zusatz, 'bis heute, kommt am 11. Januar wieder');
+  r.hakeAb(s, a.id); // zurücknehmen geht am selben Tag
+  assert.equal(a.erledigt, null);
+  r.hakeAb(s, a.id);
+  for (let tag = DI; tag < '2027-01-11'; tag = plusTage(tag, 1)) {
+    r.stelleZettel(s, 'viel', tag);
+    assert.ok(!texte(s).includes('Müll'), tag);
+  }
+  r.stelleZettel(s, 'wenig', '2027-01-11');
+  assert.deepEqual(texte(s), ['Müll']);
+  assert.deepEqual(a.schritte, [{ text: 'Müll', tag: MO }]);
+  r.stelleZettel(s, 'wenig', '2027-01-12'); // blieb offen: drängelt nicht jeden Tag
+  assert.notDeepEqual(texte(s), ['Müll']);
+  r.erledige(s, a.id, '2027-01-12'); // ohne Zettel erledigt
+  r.raeumeAuf(s, '2027-01-13');
+  assert.equal(a.ruhtBis, '2027-01-19');
+  r.sortiere(s, a.id, 'gross');
+  assert.equal(a.wieder, null);
+});
+
+const SO = '2027-01-10', NAECHSTER_SO = '2027-01-17';
+test('Sonntag: fragt nach Verpasstem, Liegengebliebenem und Altem, höchstens fünf, jedes nur einmal', () => {
+  const s = r.leererStand();
+  const neu = (text, seit, mehr) => Object.assign(r.legeAn(s, { text, art: 'klein' }, seit), mehr);
+  neu('frisch', '2027-01-08');
+  neu('alt', '2026-12-01');
+  neu('uralt', '2026-08-01');
+  neu('dreimal', '2027-01-01', { liegen: 3 });
+  neu('viermal', '2027-01-01', { liegen: 4 });
+  neu('verpasst', '2027-01-05', { bis: '2027-01-08' });
+  neu('regelmäßig', '2026-08-01', { wieder: 'monat' });
+  neu('in Arbeit', '2026-08-01', { art: 'gross', schritte: [{ text: 'x', tag: '2027-01-02' }] });
+  neu('auch alt', '2026-11-01');
+  neu('unsortiert', '2026-08-01', { art: null });
+  const fragen = () => r.altes(s, SO).map((x) => `${x.grund}: ${s.aufgaben.find((a) => a.id === x.id).text}`);
+  assert.deepEqual(fragen(), ['termin: verpasst', 'liegen: viermal', 'liegen: dreimal', 'alt: uralt', 'alt: auch alt']);
+  r.pausiere(s, id(s, 'verpasst'), SO);
+  r.geheAn(s, id(s, 'viermal'), SO);
+  r.teile(s, id(s, 'dreimal'), SO);
+  assert.deepEqual(fragen(), ['alt: uralt', 'alt: auch alt']); // zusammen bleibt es bei fünf
+  const a = (t) => s.aufgaben.find((x) => x.text === t);
+  assert.equal(a('verpasst').bis, null);
+  assert.equal(a('verpasst').ruhtBis, '2027-02-07');
+  assert.deepEqual([a('dreimal').art, a('dreimal').gewaehlt, a('dreimal').liegen], ['gross', true, 0]);
+  r.geheAn(s, id(s, 'uralt'), SO);
+  assert.deepEqual(r.altes(s, NAECHSTER_SO).map((x) => x.grund), ['alt', 'alt']); // „alt“ und „auch alt“ kommen eine Woche später
+  r.stelleZettel(s, 'viel', '2027-01-11');
+  assert.deepEqual(texte(s).filter((t) => ['uralt', 'viermal'].includes(t)).sort(), ['uralt', 'viermal']); // Vorgemerktes zuerst
+  assert.ok(!texte(s).includes('verpasst'));
+  r.beendePause(s, id(s, 'verpasst'));
+  assert.equal(r.ruht(a('verpasst'), SO), false);
+});
+
+test('Pause: ein drängender Termin geht vor, Auswählen beendet sie', () => {
+  const s = vorrat({ klein: 1, gross: 1 });
+  r.pausiere(s, id(s, 'klein 1'), SO);
+  r.pausiere(s, id(s, 'Großes 1'), SO);
+  r.stelleZettel(s, 'viel', '2027-01-11');
+  assert.deepEqual(texte(s), []);
+  assert.equal(r.luecke(s), null);
+  s.aufgaben.find((a) => a.text === 'klein 1').bis = '2027-01-12';
+  r.stelleZettel(s, 'viel', '2027-01-11');
+  assert.deepEqual(texte(s), ['klein 1']);
+  r.waehle(s, [id(s, 'Großes 1')]);
+  assert.deepEqual(texte(s), ['Schritt 1', 'klein 1']);
+});
+
+test('Geplant gilt für die richtige Woche, die Auswahl gilt ohne Planen weiter', () => {
+  const s = vorrat({ klein: 4, gross: 2 });
+  alleGrossen(s);
+  r.merkeWoche(s, SO);
+  r.merkeWoche(s, SO);
+  assert.deepEqual(s.wochen, ['2027-01-11']);
+  assert.equal(r.istGeplant(s, SO), true);
+  assert.equal(r.istGeplant(s, '2027-01-11'), true);
+  assert.equal(r.istGeplant(s, MO), false);
+  assert.equal(r.istGeplant(s, NAECHSTER_SO), false);
+  r.stelleZettel(s, 'normal', '2027-01-19');
+  assert.equal(r.ansicht(s)[0].gross, true);
+  const p = r.wochenplan(s, SO);
+  assert.deepEqual([p.von, p.bis, p.gross.length], ['2027-01-11', NAECHSTER_SO, 2]);
+  assert.equal(r.wochenplan(s, DI).von, DI);
+});
+
+test('Rückblick zählt Kleines, Schritte und Wiederkehrendes am richtigen Tag', () => {
+  const s = vorrat({ klein: 2, gross: 1 });
+  alleGrossen(s);
+  r.aendere(s, id(s, 'klein 2'), { bis: null, wieder: 'woche' });
+  r.stelleZettel(s, 'normal', MO);
+  for (const p of r.ansicht(s)) r.hakeAb(s, p.id);
+  r.raeumeAuf(s, MI);
+  assert.deepEqual(r.geschafft(s, MO, SO).map((x) => x.tag), [MO, MO, MO]);
+  r.setzeSchritt(s, id(s, 'Großes 1'), 'weiter', MI); // erst zwei Tage später festgelegt, geschafft war es am Montag
+  assert.deepEqual(r.geschafft(s, MO, MO).map((x) => x.text).sort(), ['Schritt 1', 'klein 1', 'klein 2']);
+  const [diese, letzte] = r.rueckblick(s, '2027-01-12');
+  assert.deepEqual([diese.zettel, diese.geschafft.length, letzte.zettel, letzte.geschafft.length, letzte.geplant], [0, 0, 1, 3, false]);
+  assert.deepEqual(r.rueckblick(r.leererStand(), MO), []);
+});
+
+test('Post von Claude: kommt unsortiert an, doppelt nie, Unsinn fällt weg', () => {
+  const s = vorrat({ klein: 1 });
+  const post = [{ id: 'a', text: 'Reifen  wechseln', bis: '2027-04-10' }, { id: 'b', text: 'KLEIN 1' }, { id: 'c', text: '' }, { id: 7, text: 'x' }, null, { id: 'd', text: 'zwei\nZeilen', bis: 'morgen' }];
+  assert.equal(r.nimmPost(s, post, MO), 2);
+  assert.equal(r.nimmPost(s, post, MO), 0);
+  assert.deepEqual(r.unsortierte(s).map((a) => [a.text, a.bis]), [['Reifen wechseln', '2027-04-10'], ['zwei Zeilen', null]]);
+  assert.equal(r.nimmPost(s, 'quatsch', MO), 0);
+  r.nimmPost(s, [{ id: 'e', text: 'klein 1', bis: '2027-01-20' }, { id: 'f', text: 'Reifen wechseln', bis: '2027-05-01' }], MO);
+  assert.deepEqual(r.offene(s).map((a) => a.bis), ['2027-01-20', '2027-04-10', null]); // Termin ergänzt, vorhandener bleibt
+});
+
+test('Alles Neue übersteht Speichern und Sicherung', () => {
+  const s = vorrat({ klein: 2 });
+  r.aendere(s, id(s, 'klein 1'), { bis: null, wieder: 'quartal' });
+  r.pausiere(s, id(s, 'klein 2'), SO);
+  r.merkeWoche(s, SO);
+  s.ohneWoche = '2027-01-18';
+  assert.deepEqual(r.saeubere(JSON.parse(JSON.stringify(s))), s);
+  assert.deepEqual(oeffne(packe(s, SO)).stand, s);
 });

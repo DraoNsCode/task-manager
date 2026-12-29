@@ -68,6 +68,9 @@ export async function auffrischen() {
 export const stand = async () => frage('stand', { schluessel: (await lies('wecker')).schluessel });
 export const probe = async () => frage('probe', { schluessel: (await lies('wecker')).schluessel });
 
+const mitSchluessel = async (aktion, daten) => frage(aktion, { schluessel: (await lies('wecker')).schluessel, ...daten });
+export const briefkasten = { lies: () => mitSchluessel('post'), leere: (ids) => mitSchluessel('abgeholt', { ids }) };
+
 export async function abmelden() {
   const w = await lies('wecker');
   await frage('abmelden', { schluessel: w.schluessel });

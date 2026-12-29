@@ -1,5 +1,5 @@
 // Bedient die App in zwei Browsern wie ein Mensch und spielt dabei mehrere Tage durch.
-// Braucht playwright-core: PLAYWRIGHT=<Ordner mit node_modules> npm run klick [Ordner für Bilder]
+// Braucht playwright-core: PLAYWRIGHT=<Ordner mit node_modules> npm run klick -- [Ordner für Bilder] [nur diese Abläufe]
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const pw = createRequire(join(process.env.PLAYWRIGHT ?? process.cwd(), 'x.js'))('playwright-core');
-const bilder = process.argv[2];
+const [,, bilder, ...nur] = process.argv;
 if (bilder) mkdirSync(bilder, { recursive: true });
 const wurzel = new URL('../', import.meta.url);
 const ART = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
@@ -22,7 +22,7 @@ const ADRESSE = `http://localhost:${server.address().port}/`;
 
 /** Mitteilungen und Wecker nachgestellt, alles andere ist echt */
 const nachgestellt = () => {
-  window.__netz = true; window.__rufe = []; window.__verlauf = [];
+  window.__netz = true; window.__rufe = []; window.__verlauf = []; window.__post ??= JSON.parse(localStorage.__post ?? '[]');
   let abo = null;
   const N = function () {}; N.permission = 'granted'; N.requestPermission = async () => N.permission;
   Object.defineProperty(window, 'Notification', { value: N, configurable: true });
@@ -40,6 +40,8 @@ const nachgestellt = () => {
     if (d.aktion === 'oeffentlich') return j({ schluessel: 'BAAA' });
     if (d.aktion === 'anmelden') return d.code.toUpperCase().replace('-', '') === 'ABCD2345' ? j({ schluessel: 's' }) : j({ fehler: 'code' }, 403);
     if (d.aktion === 'stand') return j({ an: true, verlauf: window.__verlauf });
+    if (d.aktion === 'post') return j({ post: window.__post });
+    if (d.aktion === 'abgeholt') { window.__post = window.__post.filter((p) => !d.ids.includes(p.id)); localStorage.__post = JSON.stringify(window.__post); }
     return j({ ok: true });
   };
 };
@@ -64,7 +66,8 @@ async function oeffne(browser, name, { breite = 390, zeit = '2027-01-04T09:01:00
       await s.evaluate(() => document.fonts.ready);
       if (bilder) await s.screenshot({ path: join(bilder, `${name}-${String(++nr).padStart(2, '0')}-${was}.png`), fullPage: !(await s.locator('dialog').count()) });
       const maengel = await s.evaluate(() => {
-        const aus = [], b = innerWidth;
+        const aus = [], b = innerWidth, kaputt = /\[object|undefined|null|NaN|Invalid/.exec(document.body.innerText);
+        if (kaputt) aus.push(`Unsinn im Text: ${kaputt[0]}`);
         if (document.documentElement.scrollWidth > b) aus.push(`Seite zu breit: ${document.documentElement.scrollWidth}`);
         for (const e of document.querySelectorAll('button, input:not([hidden]), textarea, summary')) {
           const r = e.getBoundingClientRect(), t = (e.textContent || e.id).slice(0, 40);
@@ -133,7 +136,7 @@ const ablaeufe = {
 
   async alltag(m) {
     const { s, titel, tipp, da, schau } = m;
-    await ohneMitteilungen(m); await einsortieren(m, [...KLEIN, ['Schuppen aufräumen', 'gross']]); await tipp('Zum Zettel für heute');
+    await ohneMitteilungen(m); await einsortieren(m, [...KLEIN, ['Schuppen ausmisten', 'gross']]); await tipp('Zum Zettel für heute');
     await titel('Wie viel Zeit'); await schau('zeit'); await tipp(/^Viel/, false); await schau('zettel-viel');
     await tipp('Fenster putzen tauschen'); await s.getByRole('dialog').waitFor(); await schau('tauschen'); await tipp('Doch behalten');
     await tipp('Fenster putzen tauschen'); await s.mouse.click(100, 40); assert.equal(await s.getByRole('dialog').count(), 0);
@@ -202,6 +205,76 @@ const ablaeufe = {
     const fremd = await m.k.newPage(); await fremd.goto(ADRESSE.replace('localhost', '127.0.0.1')); await fremd.getByRole('heading', { name: 'Leg den Tageszettel' }).waitFor();
   },
 
+  async sonntag(m, art) { // Eine Woche leben, dann planen: 21 Uhr, Altes, Auswahl, Schritte, Sichern
+    const { s, titel, tipp, da, schau } = m;
+    await s.goto(ADRESSE); await s.getByLabel('Dein Code').fill('ABCD2345'); await tipp('Mitteilungen erlauben'); await tipp('Weiter');
+    await einsortieren(m, [...KLEIN, ['Regal bauen', 'gross'], ['Garten planen', 'gross'], ['Schuppen ausmisten', 'gross'], ['Fotobuch gestalten', 'gross']]);
+    await tipp('Großes für diese Woche aussuchen'); await tipp(/^Regal/, false); await tipp('Weiter'); await s.getByLabel('Was ist der erste').fill('Bretter ausmessen'); await tipp('Merken');
+    // Wer am Montag nicht geplant hat, bekommt einen leisen Hinweis, am Dienstag nicht mehr
+    await da('Diese Woche noch planen'); await tipp(/^Viel/, false); await tipp(/^Fenster/, false); await da('Diese Woche noch planen');
+    for (let t = 5; t <= 9; t++) { await m.uhr(`2027-01-0${t}T09:00:00`); await s.reload(); await titel('Wie viel Zeit'); await m.weg('Diese Woche noch planen'); await tipp(/^Viel/, false); await titel(/tag|Mittwoch/); }
+    await m.uhr('2027-01-10T11:00:00'); await s.reload(); await tipp(/^Wenig/, false); await da('Die nächste Woche planen'); await schau('sonntag-mittag');
+    // Von Claude liegt etwas im Briefkasten
+    await s.evaluate(() => { localStorage.__post = JSON.stringify([{ id: 'p1', text: 'Reifen wechseln', bis: '2027-01-15' }, { id: 'p2', text: 'Regal bauen', bis: null }]); });
+    await m.uhr('2027-01-10T21:00:30'); await s.goto(`${ADRESSE}?von=sonntag`); await titel('Zeit für deine nächste Woche'); await da('Diese Woche geschafft: 1'); await schau('start');
+    await s.waitForFunction(() => __post.length === 0);
+    await tipp('Erst zum Zettel von heute'); await titel('Sonntag'); await da('Eine neue Aufgabe wartet'); await s.reload(); await titel('Zeit für deine nächste');
+    await tipp('Los geht’s'); await titel('Reifen wechseln'); await tipp(/^Klein/, false); await tipp('Weiter');
+    // Alles stand mehrmals auf dem Zettel: höchstens fünf Fragen
+    await da('Frage 1 von 5'); await da('-mal auf dem Zettel'); await titel('Regal bauen'); await schau('altes-gross');
+    await tipp('Kleineren Schritt festlegen'); await titel('kleinerer Schritt'); await da('Bisher: Bretter ausmessen'); await schau('kleinerer-schritt'); await s.getByLabel('kleinerer').fill('Zollstock suchen'); await tipp('Merken');
+    await da('Frage 2 von 5'); const zweite = await s.locator('h1').textContent(); await schau('altes-klein'); await tipp('Streichen'); await da('Frage 3 von 5'); await tipp('Einen zurück'); await titel(zweite); await tipp('In kleine Schritte teilen'); await tipp('Überspringen');
+    const dritte = await s.locator('h1').textContent(); await tipp('Vier Wochen Pause'); await tipp('Nächste Woche angehen'); await tipp('Schon erledigt');
+    await titel('Altes ist geklärt'); await schau('geklaert'); await tipp('Woche aussuchen'); await titel('Was ist dir nächste Woche wichtig'); await da('2 von höchstens 3'); await schau('auswahl');
+    await tipp(/^Garten/, false); await tipp(/^Schuppen/, false); await da('zu viel'); await tipp('Weiter');
+    for (let i = 1; i <= 2; i++) { await da(`${i} von 2`); await s.getByLabel('Was ist der erste').fill(`Erster Schritt ${i}`); await tipp('Merken'); }
+    await titel('Deine Woche steht'); await da('11. bis 17. Januar'); await da('Nächster Schritt: Zollstock suchen'); await da('bis Freitag'); await schau('woche-steht');
+    const [datei] = await Promise.all([s.waitForEvent('download'), tipp('Sichern und fertig')]); assert.equal(datei.suggestedFilename(), 'Tageszettel 2027-01-10.json');
+    await titel('Schönen Abend'); await da('Morgen um 9 kommt dein Zettel'); await schau('bis-morgen'); await tipp('Zum Zettel von heute'); await titel('Das war’s'); await m.weg('Woche planen');
+    await m.uhr('2027-01-11T09:01:00'); await s.goto(`${ADRESSE}?von=mitteilung`); await titel('Wie viel Zeit'); await m.weg('Diese Woche noch planen'); await tipp(/^Viel/, false); assert.deepEqual(await m.posten(), ['Erster Schritt 2', 'Keller fegen', 'Reifen wechseln', 'Pflanzen gießen']); await m.weg(dritte);
+    await tipp('Alle Aufgaben'); await da('Kommt später wieder'); await da('Ab 7. Februar'); await schau('alle'); await tipp(dritte, false); await da('Kommt erst ab 7. Februar'); await schau('pause'); await tipp('Jetzt schon'); await m.weg('Kommt später wieder');
+    await tipp('Rückblick'); await titel('Rückblick'); await da('Zettel an 7 Tagen'); await da('Zettel an 1 Tag, Woche geplant'); await s.getByText('2 geschafft').click(); await schau('rueckblick');
+    await s.evaluate(() => { __verlauf = [{ art: 'sonntag', tag: '2027-01-10', uhr: '21:00', ok: true }, { art: 'morgens', tag: '2027-01-11', uhr: '9:00', ok: true }]; });
+    await tipp('Zurück'); await tipp('Mitteilungen'); await da('Um 21:00 geschickt, um 21:00 geöffnet'); await da('Um 9:00 geschickt, um 9:01 geöffnet');
+    // „Heute nicht“ gilt für den Abend, montags lässt es sich nachholen
+    await m.uhr('2027-01-17T21:30:00'); await s.goto(ADRESSE); await titel('Zeit für deine nächste'); await tipp('Heute nicht'); await titel('Wie viel Zeit'); await s.reload(); await titel('Wie viel Zeit');
+    await m.uhr('2027-01-18T09:00:00'); await s.reload(); await tipp('Diese Woche noch planen'); await titel('Zeit für deine Woche'); await tipp('Los geht’s'); await da('Was machen wir damit?'); await tipp('Später weitermachen'); await titel('Wie viel Zeit');
+  },
+
+  async briefkasten(m) { // Post kommt an, ohne zu stören, und auch dann nur einmal, wenn das Leeren scheitert
+    const { s, titel, tipp, da } = m;
+    await s.goto(ADRESSE); await s.evaluate(() => { localStorage.__post = JSON.stringify([{ id: 'a', text: 'Brief einwerfen', bis: '2027-01-04' }]); });
+    await s.reload(); await s.getByLabel('Dein Code').fill('ABCD2345'); await tipp('Mitteilungen erlauben'); await tipp('Weiter'); await titel('Dein Zettel ist noch leer');
+    await s.reload(); await titel('Brief einwerfen'); await tipp(/^Klein/, false); await tipp('Zum Zettel für heute'); await tipp(/^Wenig/, false); assert.deepEqual(await m.posten(), ['Brief einwerfen']);
+    await s.evaluate(() => { localStorage.__post = JSON.stringify([{ id: 'a', text: 'Brief einwerfen', bis: null }, { id: 'b', text: 'Tee kaufen', bis: null }]); }); await s.reload(); await da('Eine neue Aufgabe wartet');
+    await tipp('Neue Aufgabe reinwerfen'); await s.getByLabel('Was ist zu tun').fill('halb geschr'); // mitten im Schreiben stört nichts
+    await m.uhr('2027-01-04T09:05:00'); await s.evaluate(() => { window.__post = [{ id: 'c', text: 'Neu von Claude', bis: null }]; document.dispatchEvent(new Event('visibilitychange')); });
+    await s.waitForFunction(() => __post.length === 0); assert.equal(await s.getByLabel('Was ist zu tun').inputValue(), 'halb geschr');
+    await tipp('Zurück zum Zettel'); await da('2 neue Aufgaben warten');
+    await m.uhr('2027-01-04T09:10:00'); await s.evaluate(() => { window.__post = [{ id: 'd', text: 'Noch eine', bis: null }]; document.dispatchEvent(new Event('visibilitychange')); }); await da('3 neue Aufgaben warten');
+    // Ohne Netz bleibt alles bedienbar
+    await m.uhr('2027-01-04T09:15:00'); await s.evaluate(() => { __netz = false; document.dispatchEvent(new Event('visibilitychange')); }); await tipp(/^Brief/, false); await da('Alles abgehakt');
+  },
+
+  async wiederkehrend(m) {
+    const { s, titel, tipp, da, schau } = m;
+    await ohneMitteilungen(m); await tipp('Eine Aufgabe reinwerfen'); await s.getByLabel('Was ist zu tun').fill('Pflanzen gießen'); await tipp(/^Klein/, false); await s.getByLabel('Kommt wieder').selectOption({ label: 'jede Woche' }); await schau('gespeichert');
+    await tipp('Noch eine Aufgabe'); await s.getByLabel('Was ist zu tun').fill('Tee kaufen'); await tipp(/^Klein/, false); await tipp('Zurück'); await tipp(/^Wenig/, false);
+    await tipp(/^Pflanzen/, false); await da('kommt am 11. Januar wieder'); await schau('abgehakt');
+    await tipp('Alle Aufgaben'); await s.getByText('Zuletzt erledigt').click(); await tipp(/^Pflanzen/, false); await da('Kommt am 11. Januar wieder'); await tipp('Zurück');
+    await m.uhr('2027-01-05T09:00:00'); await s.reload(); await tipp(/^Viel/, false); assert.deepEqual(await m.posten(), ['Tee kaufen']);
+    await tipp('Alle Aufgaben'); await da('Ab 11. Januar'); await tipp(/^Pflanzen/, false); assert.equal(await s.getByLabel('Kommt wieder').inputValue(), 'woche'); await schau('aendern'); await tipp('Groß'); assert.equal(await s.getByLabel('Kommt wieder').isVisible(), false); await tipp('Zurück');
+    await m.uhr('2027-01-11T09:00:00'); await s.reload(); await tipp(/^Wenig/, false); assert.deepEqual(await m.posten(), ['Pflanzen gießen']); await titel('Montag');
+  },
+
+  async 'kaputter-Speicher'(m) { // Lässt sich der Stand nicht laden, darf nichts überschrieben werden
+    const { s, titel, tipp, da } = m;
+    await ohneMitteilungen(m); await einsortieren(m, KLEIN.slice(0, 2)); await tipp('Zum Zettel für heute'); await tipp(/^Normal/, false);
+    await s.addInitScript(() => { const echt = IDBObjectStore.prototype.get; IDBObjectStore.prototype.get = function (k) { if (k === 'stand' && sessionStorage.kaputt) throw new Error('kaputt'); return echt.call(this, k); }; });
+    await s.evaluate(() => { sessionStorage.kaputt = 1; }); await s.goto(`${ADRESSE}?von=sonntag`); await titel('lassen sich gerade nicht öffnen'); await m.schau('gestoert');
+    await Promise.all([s.waitForEvent('load'), tipp('Noch einmal versuchen')]); await titel('lassen sich gerade nicht öffnen'); await s.evaluate(() => { sessionStorage.removeItem('kaputt'); }); await tipp('Noch einmal versuchen'); await titel('Montag'); assert.deepEqual(await m.posten(), ['Fenster putzen', 'Batterien kaufen']);
+  },
+
   async 'kleines-iPhone'(m) { // schmaler Bildschirm und sehr lange Aufgaben
     const { s, titel, tipp, schau } = m, lang = 'Unterlagen für die Steuererklärung heraussuchen und die Krankenversicherungsbescheinigung anfordern', wort = 'Donaudampfschifffahrtsgesellschaftskapitänsmützenreinigung';
     await ohneMitteilungen(m); await schau('leer'); await einsortieren(m, [[lang, 'klein'], [wort, 'klein'], [`Groß: ${lang}`, 'gross'], ['Tee', 'klein'], ['Brot', 'klein'], [`${wort} 2`, 'klein']]);
@@ -214,7 +287,7 @@ let schlecht = 0;
 try {
   await Promise.all(['chromium', 'webkit'].map(async (art) => {
     const b = await pw[art].launch();
-    await Promise.all(Object.entries(ablaeufe).map(async ([name, tun]) => {
+    await Promise.all(Object.entries(ablaeufe).filter(([name]) => !nur.length || nur.includes(name)).map(async ([name, tun]) => {
       const m = await oeffne(b, `${art}-${name}`, { breite: name === 'kleines-iPhone' ? 320 : 390 });
       try { await tun(m, art); await m.ende(); console.log('bestanden', art, name); } catch (e) {
         schlecht++;

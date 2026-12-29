@@ -22,9 +22,25 @@ export function plusTage(tag, n) {
   d.setDate(d.getDate() + n);
   return tagVon(d);
 }
+/** Gleicher Tag n Monate später. Gibt es ihn dort nicht (31. Februar), zählt der letzte des Monats. */
+export function plusMonate(tag, n) {
+  const [j, m, t] = tag.split('-').map(Number);
+  const letzter = new Date(j, m + n, 0, 12).getDate();
+  return tagVon(new Date(j, m - 1 + n, Math.min(t, letzter), 12));
+}
 /** Tage von a bis b, negativ, wenn b früher liegt */
 export const tageBis = (a, b) => Math.round((datum(b) - datum(a)) / 864e5);
 export const istTag = (t) => typeof t === 'string' && /^\d{4}-\d\d-\d\d$/.test(t) && tagVon(datum(t)) === t;
+
+export const istSonntag = (tag) => datum(tag).getDay() === 0;
+/** Montag der Woche, in der dieser Tag liegt */
+export const montagVon = (tag) => plusTage(tag, -((datum(tag).getDay() + 6) % 7));
+/** z. B. 4. bis 10. Januar */
+export function spanne(von, bis) {
+  const kurz = { day: 'numeric', month: 'long' };
+  return `${deutsch(von, von.slice(0, 7) === bis.slice(0, 7) ? { day: 'numeric' } : kurz)}${von.slice(0, 7) === bis.slice(0, 7) ? '.' : ''} bis ${deutsch(bis, kurz)}`.replace('..', '.');
+}
+export const tagKurz = (tag) => deutsch(tag, { day: 'numeric', month: 'long' });
 
 /** Ein Termin in Worten, vom heutigen Tag aus gesehen */
 export function bisText(bis, heute) {

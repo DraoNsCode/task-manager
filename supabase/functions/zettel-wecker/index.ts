@@ -1,14 +1,15 @@
-// Edge Function „zettel-wecker“: schickt jeden Morgen um 9 die Mitteilung des Tageszettels.
+// Edge Function „zettel-wecker“: schickt jeden Morgen um 9 die Mitteilung des Tageszettels, sonntags eine zweite um 21 Uhr.
+// Außerdem gibt sie der App die Aufgaben aus dem Briefkasten, die Claude dort abgelegt hat.
 // Sie läuft als Untermieter im Supabase-Projekt der Sänger-App, rührt dort aber nur das eigene Schema „zettel“ an.
 // Bereitgestellt mit verify_jwt = false. Wer was darf, prüft sie selbst:
 //   oeffentlich                   jeder (nur der öffentliche Schlüssel für Mitteilungen)
 //   anmelden                      wer den einmaligen Code kennt
 //   erneuern, probe, stand,       nur das eingetragene Gerät (Schlüssel aus „anmelden“)
-//   abmelden
+//   abmelden, post, abgeholt
 //   wecken                        nur der Zeitplan (Geheimnis aus dem Vault)
 import postgres from 'npm:postgres@3.4.7';
 import webpush from 'npm:web-push@3.6.7';
-import { alsAbo, alsZiel, berlin, codeOhneZier, type Eintrag, HEIMAT, istFaellig, mitEintrag, mitteilung } from './kern.ts';
+import { alsAbo, alsKennungen, alsZiel, berlin, codeOhneZier, type Eintrag, faellig, HEIMAT, mitEintrag, mitteilung } from './kern.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 1, prepare: false, idle_timeout: 10 });
 
@@ -49,8 +50,8 @@ async function schicke(z: Zeile, art: Eintrag['art'], jetzt: Date): Promise<Eint
   try {
     const d = webpush.generateRequestDetails(
       { endpoint: z.endpoint!, keys: { p256dh: z.p256dh!, auth: z.auth! } },
-      mitteilung(z.ziel!),
-      { vapidDetails: { subject: HEIMAT, ...(await schluesselpaar()) }, TTL: art === 'probe' ? 300 : 10 * 3600, urgency: 'high', topic: 'zettel', contentEncoding: 'aes128gcm' },
+      mitteilung(z.ziel!, art),
+      { vapidDetails: { subject: HEIMAT, ...(await schluesselpaar()) }, TTL: { probe: 300, morgens: 10 * 3600, sonntag: 3 * 3600 }[art], urgency: 'high', topic: art === 'sonntag' ? 'woche' : 'zettel', contentEncoding: 'aes128gcm' },
     );
     const { 'Content-Length': _, ...kopf } = d.headers as Record<string, string>;
     const r = await fetch(d.endpoint, { method: 'POST', headers: { ...kopf, TTL: String(kopf.TTL) }, body: d.body as BodyInit, signal: AbortSignal.timeout(8000) });
@@ -81,8 +82,8 @@ async function bearbeite(req: Request): Promise<Response> {
     const [g] = await sql`select decrypted_secret as s from vault.decrypted_secrets where name = 'zettel_wecker'`;
     const mit = req.headers.get('x-wecker');
     if (!mit || !g || (await hash(mit)) !== (await hash(g.s))) return antwort({ fehler: 'zugang' }, 403);
-    if (!z?.endpoint || !istFaellig(jetzt, z.verlauf)) return antwort({ geschickt: false });
-    return antwort({ geschickt: (await schicke(z, 'morgens', jetzt)).ok });
+    const art = z?.endpoint ? faellig(jetzt, z.verlauf) : null;
+    return antwort({ geschickt: art ? (await schicke(z, art, jetzt)).ok : false });
   }
 
   if (daten.aktion === 'anmelden') {
@@ -109,6 +110,15 @@ async function bearbeite(req: Request): Promise<Response> {
     const abo = alsAbo(daten.abo), ziel = alsZiel(daten.ziel);
     if (!abo || !ziel) return antwort({ fehler: 'anfrage' }, 400);
     await sql`update zettel.geraet set endpoint = ${abo.endpoint}, p256dh = ${abo.p256dh}, auth = ${abo.auth}, ziel = ${ziel} where id = 1`;
+    return antwort({ ok: true });
+  }
+  // Der Briefkasten: erst lesen, und erst wenn die App alles gespeichert hat, leeren
+  if (daten.aktion === 'post') {
+    return antwort({ post: await sql`select id, text, bis::text as bis from zettel.briefkasten order by angelegt_am, id limit 100` });
+  }
+  if (daten.aktion === 'abgeholt') {
+    const ids = alsKennungen(daten.ids);
+    if (ids.length) await sql`delete from zettel.briefkasten where id in ${sql(ids)}`;
     return antwort({ ok: true });
   }
   if (daten.aktion === 'abmelden') {

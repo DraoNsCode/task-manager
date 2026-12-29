@@ -1,7 +1,7 @@
 // Der tägliche Ablauf: Zeitfrage, Zettel, Tauschen, Feierabend
-import { blatt, erneuere, frage, geh, h, haken, knopf, link, unten, zeige } from './bau.js';
+import { erneuere, frage, geh, h, haken, knopf, link, schirm, unten, zeige } from './bau.js';
 import * as r from './regeln.js';
-import { monatJahr, naechstesMal, tageBis, tagLang, wochentag, zettelTag } from './tage.js';
+import { istSonntag, monatJahr, naechstesMal, tageBis, tagLang, wochentag, zettelTag } from './tage.js';
 import { aendere, lage, stand } from './vorrat.js';
 
 const zahlwort = (n, eins, viele) => (n === 1 ? `1 ${eins}` : `${n} ${viele}`);
@@ -17,8 +17,13 @@ geh.zeit = () => {
     h('div', { class: 'mengen' }, Object.entries(r.MENGEN).map(([art, m]) =>
       h('button', { class: 'menge', type: 'button', 'aria-pressed': jetzt ? String(jetzt.menge === art) : null, onclick: () => { aendere((s) => r.stelleZettel(s, art, zettelTag())); geh.zettel(); } },
         mini(m), h('span', null, h('b', null, m.name), h('span', { class: 'was' }, inhalt(m)))))),
+    !jetzt && unten(wochenlink(), h('div', { class: 'wege' }, link('Neue Aufgabe reinwerfen', () => geh.reinwerfen()), link('Alle Aufgaben', () => geh.alle()))),
   );
+  schirm.ruhig = !jetzt;
 };
+
+/** Sonntags schon vor dem Abend planen oder montags nachholen */
+const wochenlink = () => geh.wocheOffen() && link(istSonntag(zettelTag()) ? 'Die nächste Woche planen' : 'Diese Woche noch planen', geh.woche, { class: 'link links' });
 
 function zeile(p) {
   const abhaken = () => { if (aendere((s) => r.hakeAb(s, p.id))) zettel(erneuere); };
@@ -61,11 +66,13 @@ function zettel(male) {
       !alle.length && !feld && h('p', { class: 'nichts' }, r.offene(stand).length ? 'Für heute ist nichts Kleines im Vorrat.' : 'Der Vorrat ist leer. Genieß den Tag oder wirf etwas Neues rein.'))),
     hinweis && h('p', { class: 'leise', role: 'status' }, hinweis),
     warten > 0 && link(warten === 1 ? 'Eine neue Aufgabe wartet: klein oder groß?' : `${warten} neue Aufgaben warten: klein oder groß?`, () => geh.sortieren(), { class: 'link links' }),
+    wochenlink(),
     unten(
       alle.length > 0 && knopf('Fertig für heute', () => { aendere((s) => { s.zettel.ende = true; }); geh.zettel(); }),
       knopf('Neue Aufgabe reinwerfen', () => geh.reinwerfen(), 'hell'),
       link('Alle Aufgaben', () => geh.alle())),
   );
+  schirm.ruhig = true;
 }
 geh.zettel = () => zettel(zeige);
 
@@ -93,10 +100,12 @@ function feierabend(male) {
     rest.length > 0 && h('div', { class: 'karte' }, h('h2', null, 'Geht zurück in den Vorrat'), rest.map((p) => h('span', { class: 'text' }, p.text)),
       h('p', { class: 'leise' }, 'Nicht schlimm. Es kommt an einem anderen Tag wieder.')),
     unten(
+      geh.wocheOffen() && knopf(istSonntag(zettelTag()) ? 'Die nächste Woche planen' : 'Diese Woche noch planen', geh.woche),
       (alt === null || alt >= 7) && h('p', { class: 'leise' }, alt === null ? 'Deine Aufgaben sind noch nie gesichert. ' : `Zuletzt gesichert vor ${alt} Tagen. `, link('Jetzt sichern', () => geh.sicherung(geh.zettel), { class: 'link im-text' })),
       h('p', null, lage.wecker ? `${new Date().getHours() < 9 ? naechstesMal() : 'Morgen'} um 9 kommt dein nächster Zettel.` : 'Morgen wartet hier ein neuer Zettel.'),
       rest.length > 0 ? knopf('Doch noch weitermachen', weiter(), 'hell')
         : mehr && knopf('Noch Zeit? Eine Aufgabe mehr', weiter((s) => r.aufDenZettel(s, mehr.id)), 'hell'),
-      link('Neue Aufgabe reinwerfen', () => geh.reinwerfen())),
+      h('div', { class: 'wege' }, link('Neue Aufgabe reinwerfen', () => geh.reinwerfen()), link('Alle Aufgaben', () => geh.alle()))),
   );
+  schirm.ruhig = true;
 }
