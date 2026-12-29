@@ -1,0 +1,10 @@
+{
+  "name": "tageszettel",
+  "private": true,
+  "type": "module",
+  "description": "Nur für die Prüfung. Die App selbst braucht weder npm noch einen Build-Schritt.",
+  "scripts": {
+    "test": "node --test pruefung/*.test.mjs",
+    "fassung": "node werkzeug/fassung.mjs"
+  }
+}
