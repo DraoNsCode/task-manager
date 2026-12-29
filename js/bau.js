@@ -44,6 +44,15 @@ export const knopf = (text, onclick, art = '') => h('button', { class: `knopf ${
 export const link = (text, onclick, werte) => h('button', { class: 'link', type: 'button', onclick, ...werte }, text);
 export const zurueck = (onclick, text = 'Zurück') => h('div', { class: 'zurueck' }, link(text, onclick));
 export const haken = (an = true) => h('span', { class: an ? 'kreis an' : 'kreis', 'aria-hidden': 'true' });
+/** Zwei Pfeile für „Tauschen“, ruhiger als viermal dasselbe Wort */
+export function pfeile() {
+  const n = 'http://www.w3.org/2000/svg', s = document.createElementNS(n, 'svg'), p = document.createElementNS(n, 'path');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', 'M5 9h14l-4-4M19 15H5l4 4');
+  s.append(p);
+  return s;
+}
 /** Zweiter Knopfdruck, während der erste noch läuft, tut nichts */
 export const einmal = (tun) => { let laeuft = false; return async (...a) => { if (laeuft) return; laeuft = true; try { return await tun(...a); } finally { laeuft = false; } }; };
 

@@ -4,6 +4,7 @@ import './aufgaben.js';
 import './einrichten.js';
 import './zettel.js';
 import './woche.js';
+import './ziele.js';
 import { holePost } from './post.js';
 import { lies, merke } from './speicher.js';
 import { tagVon, uhrVon, zettelTag } from './tage.js';

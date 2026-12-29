@@ -2,12 +2,14 @@
 // Alle Funktionen bekommen den ganzen Stand und ändern ihn direkt. Gespeichert wird in vorrat.js.
 import { bisText, istSonntag, istTag, montagVon, plusMonate, plusTage, tageBis, tagKurz } from './tage.js';
 
-/** Stellschrauben */
+/** Stellschrauben. Die Mengen sind nur der Anfang, unter „Mengen“ stellt man sie in der App selbst ein. */
 export const MENGEN = {
   wenig: { name: 'Wenig', gross: 0, klein: 1 },
   normal: { name: 'Normal', gross: 1, klein: 2 },
   viel: { name: 'Viel', gross: 1, klein: 4 },
 };
+export const MENGE_BIS = { gross: 3, klein: 8 };
+export const HOECHSTENS_ZIELE = 3; // mehr, und keins zieht
 export const HOECHSTENS_GROSSE = 3; // so viele große Aufgaben nimmt man sich für eine Woche vor
 export const TERMIN_VORLAUF = 2; // so viele Tage vorher drängt ein Termin auf den Zettel
 export const TEXT_LAENGE = 200;
@@ -25,7 +27,7 @@ export const WIEDER = {
 
 // ---------- Der Stand und seine Teile ----------
 
-export const leererStand = () => ({ v: 1, aufgaben: [], zettel: null, tage: [], wochen: [], ohneWoche: null, gesichert: null });
+export const leererStand = () => ({ v: 1, aufgaben: [], zettel: null, tage: [], wochen: [], ohneWoche: null, ziele: [], zieleGesehen: false, mengen: {}, gesichert: null });
 
 const kurz = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, TEXT_LAENGE) : '');
 const tagOderNichts = (t) => (istTag(t) ? t : null);
@@ -41,6 +43,7 @@ function saubereAufgabe(a) {
     seit: tagOderNichts(a.seit),
     bis: tagOderNichts(a.bis),
     schritt: kurz(a.schritt), // nur bei Großem: der nächste kleine Schritt
+    wann: kurz(a.wann), // wann und wo man den Schritt angehen will
     schrittAb: tagOderNichts(a.schrittAb), // frühestens an diesem Tag
     schrittFertig: a.schrittFertig === true, // abgehakt, aber noch kein neuer festgelegt
     // geschaffte Schritte, bei Wiederkehrendem jedes Mal ein Eintrag
@@ -50,7 +53,8 @@ function saubereAufgabe(a) {
     liegen: Number.isInteger(a.liegen) && a.liegen > 0 ? a.liegen : 0, // so oft stand sie darauf und blieb offen
     wieder: a.art === 'klein' && Object.hasOwn(WIEDER, a.wieder) ? a.wieder : null,
     ruhtBis: tagOderNichts(a.ruhtBis), // vorher kommt sie auf keinen Zettel
-    gefragt: tagOderNichts(a.gefragt), // sonntags zuletzt danach gefragt
+    ziel: typeof a.ziel === 'string' ? a.ziel : null, // wofür sie gut ist
+    gefragt: tagOderNichts(a.gefragt), // beim Planen zuletzt danach gefragt
     erledigt: tagOderNichts(a.erledigt),
   };
 }
@@ -60,9 +64,16 @@ export function saeubere(roh) {
   const s = leererStand();
   if (!roh || typeof roh !== 'object') return s;
   const ids = new Set();
+  s.ziele = (Array.isArray(roh.ziele) ? roh.ziele : []).filter((z) => typeof z?.id === 'string' && kurz(z.text))
+    .map((z) => ({ id: z.id, text: kurz(z.text), seit: tagOderNichts(z.seit), erreicht: tagOderNichts(z.erreicht) }));
+  s.zieleGesehen = roh.zieleGesehen === true;
+  for (const art of Object.keys(MENGEN)) if (roh.mengen?.[art]) stelleMenge(s, art, roh.mengen[art]);
   for (const r of Array.isArray(roh.aufgaben) ? roh.aufgaben : []) {
     const a = saubereAufgabe(r);
-    if (a && !ids.has(a.id)) { ids.add(a.id); s.aufgaben.push(a); }
+    if (!a || ids.has(a.id)) continue;
+    if (!s.ziele.some((z) => z.id === a.ziel)) a.ziel = null;
+    ids.add(a.id);
+    s.aufgaben.push(a);
   }
   const z = roh.zettel;
   if (z && istTag(z.tag) && Object.hasOwn(MENGEN, z.menge)) {
@@ -81,6 +92,20 @@ export function saeubere(roh) {
   return s;
 }
 
+/** Wie viel ein Tag verträgt: die eigene Einstellung, sonst der Vorschlag */
+export const mengeVon = (s, art) => ({ ...MENGEN[art], ...s.mengen[art] });
+export function stelleMenge(s, art, { gross, klein }) {
+  const zahl = (n, bis, sonst) => (Number.isInteger(n) ? Math.min(Math.max(n, 0), bis) : sonst);
+  const neu = { gross: zahl(gross, MENGE_BIS.gross, MENGEN[art].gross), klein: zahl(klein, MENGE_BIS.klein, MENGEN[art].klein) };
+  if (neu.gross + neu.klein > 0) s.mengen[art] = neu; // ein leerer Zettel hilft niemandem
+}
+/** Wie viel davon schafft man wirklich? Erst ab drei solchen Tagen sagt das etwas. */
+export function schnitt(s, art) {
+  const tage = s.tage.filter((t) => t.menge === art && t.von > 0).slice(-20);
+  const mittel = (f) => Math.round((tage.reduce((n, t) => n + f(t), 0) / tage.length) * 10) / 10;
+  return tage.length < 3 ? null : { tage: tage.length, fertig: mittel((t) => t.fertig), von: mittel((t) => t.von) };
+}
+
 export const finde = (s, id) => s.aufgaben.find((a) => a.id === id);
 const offen = (a) => !a.erledigt;
 export const offene = (s, art) => s.aufgaben.filter((a) => offen(a) && (art === undefined || a.art === art));
@@ -89,8 +114,8 @@ const posten = (s, id) => s.zettel?.posten.find((p) => p.id === id);
 
 // ---------- Aufgaben anlegen und ändern ----------
 
-export function legeAn(s, { text, art = null, bis = null, schritt = '' }, tag) {
-  const a = saubereAufgabe({ text, art, bis, schritt, seit: tag });
+export function legeAn(s, { text, art = null, bis = null, schritt = '', ziel = null }, tag) {
+  const a = saubereAufgabe({ text, art, bis, schritt, ziel: ziel || null, seit: tag });
   if (a) s.aufgaben.push(a);
   return a;
 }
@@ -121,13 +146,15 @@ export function sortiere(s, id, art) {
   if (art !== 'klein') a.wieder = null;
 }
 
-export function aendere(s, id, { text, art, bis, schritt, wieder }) {
+export function aendere(s, id, { text, art, bis, schritt, wann, wieder, ziel }) {
   const a = finde(s, id);
   if (kurz(text)) a.text = kurz(text);
   if (art && art !== a.art) sortiere(s, id, art);
   if (wieder !== undefined) a.wieder = a.art === 'klein' && Object.hasOwn(WIEDER, wieder) ? wieder : null;
   a.bis = tagOderNichts(bis);
   if (art === 'gross' && schritt !== undefined && kurz(schritt) !== a.schritt) setzeSchritt(s, id, schritt, s.zettel?.tag);
+  if (wann !== undefined) a.wann = a.schritt && !a.schrittFertig ? kurz(wann) : '';
+  if (ziel !== undefined) a.ziel = ziel || null;
 }
 
 export function loesche(s, id) {
@@ -172,12 +199,19 @@ const istGross = (s, p) => finde(s, p.id)?.art === 'gross';
 const grossesWeggelassen = (s) => s.zettel.weg.some((id) => finde(s, id)?.art === 'gross');
 
 function fuelleGross(s) {
-  const z = s.zettel, platz = MENGEN[z.menge].gross - z.posten.filter((p) => istGross(s, p)).length;
+  const z = s.zettel, platz = mengeVon(s, z.menge).gross - z.posten.filter((p) => istGross(s, p)).length;
   if (platz > 0 && !grossesWeggelassen(s)) for (const a of freieGrosse(s).slice(0, platz)) lege(s, a);
 }
 function fuelleKlein(s) {
-  const z = s.zettel, platz = MENGEN[z.menge].klein - z.posten.filter((p) => !istGross(s, p)).length;
-  if (platz > 0) for (const a of frei(s, 'klein').slice(0, platz)) lege(s, a);
+  const z = s.zettel, soll = mengeVon(s, z.menge).klein, platz = soll - z.posten.filter((p) => !istGross(s, p)).length;
+  if (platz <= 0) return;
+  const xs = frei(s, 'klein');
+  // Ab zwei kleinen ist möglichst eine für ein Ziel dabei. Drängende Termine und Vorgemerktes gehen vor.
+  if (soll > 1 && !z.posten.some((p) => zielVon(s, finde(s, p.id)))) {
+    const i = xs.findIndex((a) => zielVon(s, a)), dort = xs[platz - 1];
+    if (i >= platz && !drangt(dort, z.tag) && !dort.gewaehlt) xs.splice(platz - 1, 0, ...xs.splice(i, 1));
+  }
+  for (const a of xs.slice(0, platz)) lege(s, a);
 }
 
 // ---------- Der Zettel eines Tages ----------
@@ -218,7 +252,7 @@ function raeumeZettelWeg(s, tag) {
 export function stelleZettel(s, menge, tag) {
   raeumeAuf(s, tag);
   if (!s.zettel) s.zettel = { tag, menge, posten: [], weg: [], ende: false };
-  const z = s.zettel, m = MENGEN[menge];
+  const z = s.zettel, m = mengeVon(s, menge);
   z.menge = menge;
   z.ende = false;
   const platz = { gross: m.gross, klein: m.klein };
@@ -244,7 +278,7 @@ export function fuelleNach(s) {
 /** Was fehlt, damit etwas Großes auf dem Zettel stehen kann? */
 export function luecke(s) {
   const z = s.zettel;
-  if (!z || !MENGEN[z.menge].gross || z.posten.some((p) => istGross(s, p)) || grossesWeggelassen(s)) return null;
+  if (!z || !mengeVon(s, z.menge).gross || z.posten.some((p) => istGross(s, p)) || grossesWeggelassen(s)) return null;
   const grosse = offene(s, 'gross').filter((a) => !ruht(a, z.tag)).sort(reihe(z.tag));
   const ohneSchritt = grosse.find((a) => a.gewaehlt && (!a.schritt || a.schrittFertig));
   if (ohneSchritt) return { art: 'schritt', aufgabe: ohneSchritt };
@@ -258,9 +292,12 @@ export function ansicht(s) {
   return z.posten.map((p) => {
     const a = finde(s, p.id), gross = a.art === 'gross';
     const text = p.text || (gross && a.schritt ? a.schritt : a.text);
+    const nr = a.schritte.length + (p.weiter || a.erledigt ? 0 : 1); // der wievielte Schritt ist das?
     return {
       id: p.id, gross, text, fertig: p.fertig, weiter: p.weiter,
-      zusatz: [gross && text !== a.text ? `Schritt für: ${a.text}` : '', a.bis ? bisText(a.bis, z.tag) : '', a.wieder && a.erledigt ? `kommt am ${tagKurz(WIEDER[a.wieder].ab(a.erledigt))} wieder` : ''].filter(Boolean).join(', '),
+      wann: gross && !p.fertig ? a.wann : '',
+      ziel: zielVon(s, a)?.text ?? '',
+      zusatz: [gross && text !== a.text ? `${nr > 1 ? `${nr}. Schritt` : 'Schritt'} für: ${a.text}` : '', a.bis ? bisText(a.bis, z.tag) : '', a.wieder && a.erledigt ? `kommt am ${tagKurz(WIEDER[a.wieder].ab(a.erledigt))} wieder` : ''].filter(Boolean).join(', '),
       ganz: gross && Boolean(a.erledigt),
       planen: gross && p.fertig && !p.weiter && offen(a),
     };
@@ -282,12 +319,13 @@ export function hakeAb(s, id) {
 /** Der Tag, an dem der jetzige Schritt abgehakt wurde. Den nächsten legt man oft erst später fest. */
 const abgehaktAm = (s, a, tag) => (posten(s, a.id) ? s.zettel.tag : a.zuletzt) ?? tag ?? null;
 
-export function setzeSchritt(s, id, text, tag) {
+export function setzeSchritt(s, id, text, tag, wann = '') {
   const a = finde(s, id), p = posten(s, id);
   if (a.schrittFertig) a.schritte.push({ text: a.schritt || a.text, tag: abgehaktAm(s, a, tag) });
   a.liegen = 0;
   const heuteGeschafft = Boolean(p?.fertig);
   a.schritt = kurz(text);
+  a.wann = kurz(wann);
   a.schrittFertig = false;
   a.schrittAb = heuteGeschafft && tag ? plusTage(tag, 1) : null; // heute reicht einer
   if (heuteGeschafft) p.weiter = a.schritt;
@@ -298,7 +336,7 @@ export function erledige(s, id, tag) {
   const a = finde(s, id), p = posten(s, id);
   if (p && !p.fertig) { p.text = ansicht(s).find((x) => x.id === id).text; p.fertig = true; }
   if (a.schrittFertig) a.schritte.push({ text: a.schritt || a.text, tag: abgehaktAm(s, a, tag) });
-  Object.assign(a, { erledigt: tag, schrittFertig: false, gewaehlt: false });
+  Object.assign(a, { erledigt: tag, schrittFertig: false, gewaehlt: false, wann: '' });
 }
 
 export function oeffneWieder(s, id) {
@@ -345,7 +383,34 @@ export function aufDenZettel(s, id) {
 }
 export const naechsteKleine = (s) => frei(s, 'klein')[0] ?? null;
 
-// ---------- Der Sonntagabend ----------
+// ---------- Ziele ----------
+
+export const ziele = (s) => s.ziele.filter((z) => !z.erreicht);
+export const zielVon = (s, a) => (a.ziel ? ziele(s).find((z) => z.id === a.ziel) ?? null : null);
+export function legeZielAn(s, text, tag) {
+  if (!kurz(text) || ziele(s).length >= HOECHSTENS_ZIELE) return null;
+  const z = { id: neueId(), text: kurz(text), seit: tag, erreicht: null };
+  s.ziele.push(z);
+  return z;
+}
+export function loescheZiel(s, id) {
+  s.ziele = s.ziele.filter((z) => z.id !== id);
+  for (const a of s.aufgaben) if (a.ziel === id) a.ziel = null;
+}
+/** Genau diese offenen Aufgaben gehören zum Ziel. Erledigtes behält seine Zuordnung, es zählt ja mit. */
+export function ordneZu(s, zielId, ids) {
+  for (const a of offene(s)) {
+    if (ids.includes(a.id)) a.ziel = zielId;
+    else if (a.ziel === zielId) a.ziel = null;
+  }
+}
+/** Wie weit ist ein Ziel: was offen ist, was schon geschafft ist und wann zuletzt */
+export function zielstand(s, id, tag) {
+  const getan = geschafft(s, '0000-01-01', '9999-12-31').filter((x) => x.ziel === id);
+  return { offen: offene(s).filter((a) => a.ziel === id), getan: getan.length, woche: getan.filter((x) => x.tag >= montagVon(tag)).length, zuletzt: getan.at(-1)?.tag ?? null };
+}
+
+// ---------- Die Woche planen ----------
 
 /** Der Montag der Woche, um die es beim Planen geht: sonntags die nächste, sonst die laufende */
 export const planWoche = (tag) => (istSonntag(tag) ? plusTage(tag, 1) : montagVon(tag));
@@ -402,9 +467,9 @@ export function wochenplan(s, tag) {
 export function geschafft(s, von, bis) {
   const aus = [];
   for (const a of s.aufgaben) {
-    for (const x of a.schritte) aus.push({ text: x.text, tag: x.tag, fuer: a.art === 'gross' && x.text !== a.text ? a.text : '' });
-    if (a.schrittFertig) aus.push({ text: a.schritt || a.text, tag: abgehaktAm(s, a), fuer: a.schritt ? a.text : '' });
-    if (a.erledigt) aus.push({ text: a.text, tag: a.erledigt, fuer: '', ganz: a.art === 'gross' });
+    for (const x of a.schritte) aus.push({ text: x.text, tag: x.tag, fuer: a.art === 'gross' && x.text !== a.text ? a.text : '', ziel: a.ziel });
+    if (a.schrittFertig) aus.push({ text: a.schritt || a.text, tag: abgehaktAm(s, a), fuer: a.schritt ? a.text : '', ziel: a.ziel });
+    if (a.erledigt) aus.push({ text: a.text, tag: a.erledigt, fuer: '', ganz: a.art === 'gross', ziel: a.ziel });
   }
   return aus.filter((x) => x.tag && x.tag >= von && x.tag <= bis).sort((x, y) => x.tag.localeCompare(y.tag));
 }

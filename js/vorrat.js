@@ -14,7 +14,7 @@ export async function lade() {
   try { stand = saeubere(await lies('stand')); } catch { return; }
   lage.geladen = true;
   if (raeumeAuf(stand, zettelTag())) await sichere();
-  vergiss('heute').catch(() => {}); // Antwort auf die Zeitfrage aus Stufe 1
+  vergiss('heute').catch(() => {}); // Antwort auf die Zeitfrage aus der ersten Fassung
 }
 async function sichere() {
   try { await schreibe(); } catch {

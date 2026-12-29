@@ -4,13 +4,14 @@ Eine kleine App fürs iPhone: jeden Tag ein kurzer Zettel mit Großem und Kleine
 
 Sie ist für eine Person gemacht. Alle Aufgaben liegen nur auf dem Gerät. In diesem Repo steht nur der Code. Aufgaben, Namen und geheime Schlüssel gehören nicht hinein, auch nicht als Beispiel.
 
-## Stand
+## Was sie kann
 
-**Stufe 1 (29.12.2026): Die Mitteilung kommt an.** Einrichten mit einmaligem Code, Mitteilung jeden Morgen um 9 Uhr deutscher Zeit, Frage nach der Zeit, Übersicht der geschickten Mitteilungen.
-
-**Stufe 2 (29.12.2026): Der Zettel im Alltag.** Aufgaben reinwerfen, mehrere auf einmal einfügen, einsortieren, Zettel abhaken und tauschen, Schritte für Großes, Feierabend, alle Aufgaben, Sicherung.
-
-**Stufe 3 (29.12.2026): Die Woche und alles Übrige.** Sonntags um 21 Uhr eine zweite Mitteilung, dann Neues einsortieren, Altes klären, Großes aussuchen, erste Schritte, sichern. Dazu wiederkehrende Aufgaben, Pausen, ein Rückblick und der Briefkasten für Aufgaben von Claude.
+- Jeden Tag nach der Zeit fragen und daraus einen kurzen Zettel machen: ein Schritt von etwas Großem, dazu Kleines. Wie viel, ist einstellbar.
+- Bis zu drei Ziele festhalten, Aufgaben zuordnen und zeigen, was dafür schon geschafft ist.
+- Großes in kleine Schritte zerlegen, auf Wunsch mit Wann und Wo.
+- Die Woche planen, wann immer man will: Neues einsortieren, Altes klären, Wichtiges aussuchen.
+- Wiederkehrendes, Pausen, Rückblick, Sicherung als Datei, helle und dunkle Ansicht, Start ohne Netz.
+- Mitteilungen jeden Morgen um 9 und sonntags um 21 Uhr. Ein Briefkasten nimmt Aufgaben von Claude an.
 
 Die App: https://draonscode.github.io/task-manager/
 
@@ -20,7 +21,7 @@ Nach einem Push dauert es ein bis zwei Minuten, bis GitHub sie ausliefert. Die A
 
 - `index.html`, `css/`, `js/`, `sw.js`: die App, ohne Build-Schritt, veröffentlicht über GitHub Pages
   - `js/regeln.js`: was auf den Zettel kommt. Oben stehen die Stellschrauben, zum Beispiel wie viel „Normal“ ist.
-  - `js/zettel.js`, `js/woche.js`, `js/aufgaben.js`, `js/einrichten.js`: die Bildschirme
+  - `js/zettel.js`, `js/woche.js`, `js/ziele.js`, `js/aufgaben.js`, `js/einrichten.js`: die Bildschirme
   - `js/post.js`: holt Aufgaben aus dem Briefkasten
   - `js/vorrat.js`, `js/speicher.js`, `js/sicherung.js`: Speichern auf dem Gerät und Sicherung als Datei
 - `supabase/functions/zettel-wecker/`: Wecker und Briefkasten. Er kennt die Adresse des Geräts für Mitteilungen und Aufgaben aus dem Briefkasten, bis die App sie abgeholt hat. Sonst keine.

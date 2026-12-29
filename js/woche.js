@@ -1,7 +1,8 @@
-// Der Sonntagabend: Neues einsortieren, Altes klären, Großes aussuchen, erste Schritte, sichern. Dazu der Rückblick.
+// Die Woche planen, jederzeit oder auf die Mitteilung hin: Neues einsortieren, Altes klären, Großes aussuchen, erste Schritte, sichern. Dazu der Rückblick.
 import { blatt, geh, h, haken, knopf, link, schirm, unten, zeige, zurueck } from './bau.js';
 import { sichereDatei } from './aufgaben.js';
 import * as r from './regeln.js';
+import { standText } from './ziele.js';
 import { bisText, istSonntag, spanne, tageBis, tagKurz, tagLang, montagVon, plusTage, zettelTag } from './tage.js';
 import { aendere, ersetze, lage, stand } from './vorrat.js';
 
@@ -32,6 +33,7 @@ geh.woche = () => {
     oben(),
     blatt(h('h1', null, sonntag ? 'Zeit für deine nächste Woche.' : 'Zeit für deine Woche.'),
       h('p', null, 'Ein paar Fragen, dann steht sie. Das dauert höchstens 10 Minuten.')),
+    r.ziele(stand).length > 0 && h('div', { class: 'karte' }, h('h2', null, 'Deine Ziele'), r.ziele(stand).map((z) => h('div', null, h('span', { class: 'text' }, z.text), h('span', { class: 'zusatz' }, standText(z))))),
     getan.length > 0 && h('div', { class: 'geschafft' },
       h('h2', null, `${sonntag ? 'Diese' : 'Letzte'} Woche geschafft: ${getan.length}`),
       getan.slice(-5).reverse().map((x) => h('div', null, haken(), h('span', null, x.text, x.fuer && h('span', { class: 'zusatz' }, `Schritt für: ${x.fuer}`)))),
@@ -105,7 +107,7 @@ function steht() {
     blatt(
       h('div', null, h('h1', null, 'Deine Woche steht.'), h('span', { class: 'leise' }, spanne(von, bis))),
       gross.length > 0 ? [h('h2', null, 'Groß, von dir ausgesucht'), gross.map((a) => h('div', { class: 'marke breit' }, h('span', { class: 'text' }, a.text),
-        h('span', { class: 'zusatz' }, a.schritt && !a.schrittFertig ? `Nächster Schritt: ${a.schritt}` : 'Nach dem ersten Schritt fragt dich der Zettel.')))]
+        h('span', { class: 'zusatz' }, a.schritt && !a.schrittFertig ? `Nächster Schritt: ${a.schritt}${a.wann ? `, ${a.wann}` : ''}` : 'Nach dem ersten Schritt fragt dich der Zettel.')))]
         : h('p', null, 'Nichts Großes ausgesucht. Auch gut, dann bleibt Zeit für Kleines.'),
       zeilen('Mit Termin', termine, (a) => bisText(a.bis, tag)),
       zeilen('Klein, kommt zuerst dran', klein.slice(0, 6), (a) => (a.wieder ? r.WIEDER[a.wieder].name : ''))),

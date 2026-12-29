@@ -46,8 +46,8 @@ const nachgestellt = () => {
   };
 };
 
-async function oeffne(browser, name, { breite = 390, zeit = '2027-01-04T09:01:00' } = {}) {
-  const k = await browser.newContext({ viewport: { width: breite, height: breite < 360 ? 568 : 844 }, deviceScaleFactor: 2, locale: 'de-DE', timezoneId: 'Europe/Berlin', acceptDownloads: true });
+async function oeffne(browser, name, { breite = 390, dunkel = false, zeit = '2027-01-04T09:01:00' } = {}) {
+  const k = await browser.newContext({ viewport: { width: breite, height: breite < 360 ? 568 : 844 }, deviceScaleFactor: 2, colorScheme: dunkel ? 'dark' : 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', acceptDownloads: true });
   await k.addInitScript(nachgestellt);
   const s = await k.newPage(), fehler = [];
   s.setDefaultTimeout(6000);
@@ -62,7 +62,7 @@ async function oeffne(browser, name, { breite = 390, zeit = '2027-01-04T09:01:00
     da: (t) => s.getByText(t).first().waitFor(),
     weg: async (t) => assert.equal(await s.getByText(t).filter({ visible: true }).count(), 0, `„${t}“ sollte weg sein`),
     posten: () => s.locator('.abhaken .text').allTextContents(),
-    async schau(was) { // Bild und Prüfung: nichts ragt hinaus, alles lässt sich treffen
+    async schau(was) { // Bild und Prüfung: nichts ragt hinaus, alles lässt sich treffen und lesen
       await s.evaluate(() => document.fonts.ready);
       if (bilder) await s.screenshot({ path: join(bilder, `${name}-${String(++nr).padStart(2, '0')}-${was}.png`), fullPage: !(await s.locator('dialog').count()) });
       const maengel = await s.evaluate(() => {
@@ -75,6 +75,17 @@ async function oeffne(browser, name, { breite = 390, zeit = '2027-01-04T09:01:00
           if (r.left < 0 || r.right > b + .5) aus.push(`ragt hinaus: ${t}`);
           if (r.height < 43.5) aus.push(`zu klein zum Treffen (${Math.round(r.height)}): ${t}`);
           if (e.scrollWidth > e.clientWidth + 1 && !e.matches('input, textarea')) aus.push(`Text läuft über: ${t}`);
+        }
+        // Schrift muss sich vom Grund darunter abheben, hell wie dunkel
+        const zahlen = (f) => (f.match(/[\d.]+/g) ?? []).map(Number);
+        const helle = ([r, g, b]) => [r, g, b].map((x) => x / 255).map((x) => (x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)).reduce((n, x, i) => n + x * [.2126, .7152, .0722][i], 0);
+        for (const e of document.querySelectorAll('#app *, dialog *')) {
+          if (!e.checkVisibility() || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || e.closest('.nur-vorlesen')) continue;
+          let grund = e;
+          while (grund && (zahlen(getComputedStyle(grund).backgroundColor)[3] ?? 1) === 0) grund = grund.parentElement;
+          const [x, y] = [helle(zahlen(getComputedStyle(e).color)), helle(zahlen(getComputedStyle(grund ?? document.documentElement).backgroundColor))];
+          const k = (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+          if (k < 4.5) aus.push(`schlecht zu lesen (${k.toFixed(1)}): ${e.textContent.slice(0, 30)}`);
         }
         return aus;
       });
@@ -267,6 +278,31 @@ const ablaeufe = {
     await m.uhr('2027-01-11T09:00:00'); await s.reload(); await tipp(/^Wenig/, false); assert.deepEqual(await m.posten(), ['Pflanzen gießen']); await titel('Montag');
   },
 
+  async ziele(m) { // Ziele anlegen, zuordnen, auf dem Zettel sehen, Fortschritt, erreichen. Dazu eigene Mengen.
+    const { s, titel, tipp, da, schau } = m;
+    await ohneMitteilungen(m); await einsortieren(m, [...KLEIN, ['Regal bauen', 'gross'], ['Garten planen', 'gross']]); await tipp('Zum Zettel für heute'); await tipp(/^Normal/, false);
+    await tipp(/^Wofür das alles/, false); await titel('Meine Ziele'); await schau('leer'); await tipp('Ziel hinzufügen'); await tipp('Speichern'); await da('Schreib erst dein Ziel');
+    await s.getByLabel('Was willst du erreichen').fill('Garten, in dem man sitzen kann'); await schau('ziel'); await tipp('Speichern');
+    await titel('Was bringt dich dahin'); await tipp(/^Garten planen/, false); await tipp(/^Pflanzen/, false); await tipp(/^Buch/, false); await tipp(/^Buch/, false); await schau('zuordnen'); await tipp('Speichern');
+    await titel('Meine Ziele'); await da('Noch nichts dafür geschafft'); await tipp('Neue Aufgabe'); assert.notEqual(await s.getByLabel('Für dein Ziel').inputValue(), ''); await s.getByLabel('Was ist zu tun').fill('Samen kaufen'); await schau('reinwerfen'); await tipp(/^Klein/, false); await tipp('Zurück zum Zettel');
+    await m.weg('Wofür das alles?'); await tipp('Alle Aufgaben'); await da('Ziel: Garten, in dem'); await tipp('Meine Ziele'); await da('Samen kaufen'); await schau('ziele');
+    await tipp('Ziel hinzufügen'); await s.getByLabel('Was willst du erreichen').fill('Werkstatt fertig'); await tipp('Speichern'); await tipp('Zurück');
+    await tipp('Zurück zum Zettel'); await tipp('Etwas Großes aussuchen', false); await da('Noch nichts dabei für: Garten, in dem man sitzen kann, Werkstatt fertig'); await tipp(/^Garten/, false); await da('Noch nichts dabei für: Werkstatt fertig'); await schau('auswahl'); await tipp('Weiter');
+    await s.getByLabel('Was ist der erste').fill('Beet skizzieren'); await s.getByLabel('Wann und wo').fill('Nach dem Frühstück am Küchentisch'); await schau('schritt'); await tipp('Merken');
+    await titel('Montag'); await da('Nach dem Frühstück am Küchentisch'); await schau('zettel'); await tipp(/^Beet/, false); await da('1 von 3 geschafft'); await tipp('Nächsten Schritt festlegen'); await s.getByLabel('Was ist der nächste').fill('Erde bestellen'); await tipp('Merken');
+    await tipp(/^Fenster/, false); await tipp(/^Batterien/, false); await da('Geschafft!'); await da('Alles abgehakt'); await schau('alles-geschafft');
+    await tipp('Noch Zeit? Eine Aufgabe mehr'); assert.equal((await m.posten()).length, 4); await m.weg('Geschafft!'); await s.locator('.abhaken').last().click(); await tipp('Fertig für heute'); await titel('Das war’s'); await da('Alles geschafft!'); await schau('feierabend');
+    // Am nächsten Tag geht es mit dem nächsten Schritt fürs Ziel weiter
+    await m.uhr('2027-01-05T09:00:00'); await s.reload(); await titel('Wie viel Zeit'); await tipp(/^Normal/, false); await da('2. Schritt für: Garten planen'); assert.equal(await s.locator('.posten .zielmarke').count(), 1);
+    await tipp('Alle Aufgaben'); await tipp(/^Garten planen/, false); await s.getByText('Schon 1 Schritt geschafft').click(); await s.getByLabel('Wann und wo').fill('abends'); await schau('aendern'); await tipp('Speichern'); await tipp('Zurück zum Zettel'); await da('abends');
+    // Planen geht an jedem Tag
+    await tipp('Alle Aufgaben'); await tipp('Woche planen'); await titel('Zeit für deine Woche'); await da('Deine Ziele'); await schau('woche'); await tipp('Zurück zum Zettel');
+    // Mengen
+    await tipp('Zeit ändern'); await tipp('Mengen anpassen'); await titel('Wie viel passt'); await schau('mengen'); for (let i = 0; i < 6; i++) await tipp('Kleine Aufgaben mehr, Viel'); await tipp('Schritte von Großem mehr, Viel'); await tipp('Fertig'); await da('2 Schritte von Großem und 8 kleine Aufgaben'); await schau('zeit');
+    await tipp('Zurück zum Zettel'); await tipp('Alle Aufgaben'); await tipp('Meine Ziele'); await da('dafür geschafft'); await tipp(/^Garten.*ändern$/, false); await tipp('Ziel erreicht'); await titel('Garten, in dem man sitzen kann'); await da('Dafür hast du'); await schau('erreicht'); await tipp('Weiter');
+    await s.getByText('Schon erreicht').click(); await tipp('Werkstatt fertig ändern'); await tipp('Ziel löschen'); await schau('loeschen'); await tipp('Löschen'); await titel('Meine Ziele'); await m.weg('Werkstatt fertig'); await s.reload(); await titel('Dienstag');
+  },
+
   async 'kaputter-Speicher'(m) { // Lässt sich der Stand nicht laden, darf nichts überschrieben werden
     const { s, titel, tipp, da } = m;
     await ohneMitteilungen(m); await einsortieren(m, KLEIN.slice(0, 2)); await tipp('Zum Zettel für heute'); await tipp(/^Normal/, false);
@@ -283,12 +319,14 @@ const ablaeufe = {
   },
 };
 
+for (const name of ['alltag', 'ziele', 'sonntag']) ablaeufe[`${name}-dunkel`] = ablaeufe[name];
+
 let schlecht = 0;
 try {
   await Promise.all(['chromium', 'webkit'].map(async (art) => {
     const b = await pw[art].launch();
     await Promise.all(Object.entries(ablaeufe).filter(([name]) => !nur.length || nur.includes(name)).map(async ([name, tun]) => {
-      const m = await oeffne(b, `${art}-${name}`, { breite: name === 'kleines-iPhone' ? 320 : 390 });
+      const m = await oeffne(b, `${art}-${name}`, { breite: name === 'kleines-iPhone' ? 320 : 390, dunkel: name.endsWith('-dunkel') });
       try { await tun(m, art); await m.ende(); console.log('bestanden', art, name); } catch (e) {
         schlecht++;
         console.log('FEHLER   ', art, name, '\n   ', (e.stack ?? String(e)).split('\n').filter((z) => /klick\.mjs|Error|Call|waiting|[+-] /.test(z)).slice(0, 9).join('\n    '), m.fehler.length ? `\n    ${m.fehler.join('\n    ')}` : '');

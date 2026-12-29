@@ -393,3 +393,94 @@ test('Alles Neue übersteht Speichern und Sicherung', () => {
   assert.deepEqual(r.saeubere(JSON.parse(JSON.stringify(s))), s);
   assert.deepEqual(oeffne(packe(s, SO)).stand, s);
 });
+
+test('Ziele: höchstens drei, zählen Schritte und Kleines, Löschen lässt die Aufgaben stehen', () => {
+  const s = vorrat({ klein: 2, gross: 1 });
+  const z = r.legeZielAn(s, ' Ziel  A ', MO);
+  assert.equal(z.text, 'Ziel A');
+  assert.equal(r.legeZielAn(s, '  ', MO), null);
+  r.legeZielAn(s, 'B', MO); r.legeZielAn(s, 'C', MO);
+  assert.equal(r.legeZielAn(s, 'D', MO), null);
+  alleGrossen(s);
+  r.ordneZu(s, z.id, [id(s, 'Großes 1'), id(s, 'klein 1')]);
+  r.stelleZettel(s, 'normal', MO);
+  for (const p of r.ansicht(s)) r.hakeAb(s, p.id);
+  assert.equal(r.ansicht(s)[0].ziel, 'Ziel A');
+  assert.deepEqual([r.zielstand(s, z.id, MO).getan, r.zielstand(s, z.id, MO).zuletzt], [2, MO]);
+  r.setzeSchritt(s, id(s, 'Großes 1'), 'weiter', MO);
+  assert.deepEqual([r.zielstand(s, z.id, SO).getan, r.zielstand(s, z.id, SO).woche, r.zielstand(s, z.id, NAECHSTER_SO).woche], [2, 2, 0]);
+  r.ordneZu(s, z.id, []);
+  assert.equal(r.zielstand(s, z.id, MO).getan, 1); // Erledigtes zählt weiter
+  z.erreicht = SO;
+  assert.equal(r.ziele(s).length, 2);
+  const vorher = s.aufgaben.length;
+  r.loescheZiel(s, z.id);
+  assert.equal(s.aufgaben.length, vorher);
+  assert.ok(s.aufgaben.every((a) => a.ziel === null));
+});
+
+test('Ab zwei kleinen Aufgaben ist eine für ein Ziel dabei, Termine gehen vor', () => {
+  const s = vorrat({ klein: 8 });
+  const z = r.legeZielAn(s, 'Ziel', MO);
+  r.ordneZu(s, z.id, [id(s, 'klein 8')]);
+  r.stelleZettel(s, 'wenig', MO);
+  assert.deepEqual(texte(s), ['klein 1']);
+  r.stelleZettel(s, 'normal', DI);
+  assert.ok(texte(s).includes('klein 8'));
+  assert.equal(texte(s).length, 2);
+  r.ordneZu(s, z.id, [id(s, 'klein 7')]);
+  for (const t of ['klein 2', 'klein 3']) s.aufgaben.find((a) => a.text === t).bis = '2027-01-07';
+  r.stelleZettel(s, 'normal', MI);
+  assert.deepEqual(texte(s).sort(), ['klein 2', 'klein 3']);
+});
+
+test('Eigene Mengen gelten, bleiben in Grenzen, und der Schnitt kommt erst ab drei Tagen', () => {
+  const s = vorrat({ klein: 9, gross: 3 });
+  alleGrossen(s);
+  r.stelleMenge(s, 'viel', { gross: 2, klein: 3 });
+  r.stelleZettel(s, 'viel', MO);
+  assert.equal(r.ansicht(s).filter((p) => p.gross).length, 2);
+  assert.equal(texte(s).length, 5);
+  r.stelleMenge(s, 'wenig', { gross: 0, klein: 0 });
+  assert.deepEqual(r.mengeVon(s, 'wenig'), r.MENGEN.wenig);
+  r.stelleMenge(s, 'normal', { gross: 99, klein: -4 });
+  assert.deepEqual([r.mengeVon(s, 'normal').gross, r.mengeVon(s, 'normal').klein], [3, 0]);
+  s.tage = [{ tag: '2027-01-01', menge: 'viel', fertig: 2, von: 5 }, { tag: '2027-01-02', menge: 'viel', fertig: 3, von: 5 }];
+  assert.equal(r.schnitt(s, 'viel'), null);
+  s.tage.push({ tag: '2027-01-03', menge: 'viel', fertig: 3, von: 5 });
+  assert.deepEqual(r.schnitt(s, 'viel'), { tage: 3, fertig: 2.7, von: 5 });
+});
+
+test('Schritte werden gezählt, Wann und Wo gilt nur für den jetzigen Schritt', () => {
+  const s = vorrat({ gross: 1 });
+  alleGrossen(s);
+  const g = id(s, 'Großes 1');
+  r.setzeSchritt(s, g, 'eins', MO, ' nach dem  Frühstück ');
+  r.stelleZettel(s, 'normal', MO);
+  assert.deepEqual([r.ansicht(s)[0].zusatz, r.ansicht(s)[0].wann], ['Schritt für: Großes 1', 'nach dem Frühstück']);
+  r.hakeAb(s, g);
+  assert.equal(r.ansicht(s)[0].wann, '');
+  r.setzeSchritt(s, g, 'zwei', MO);
+  assert.equal(r.ansicht(s)[0].zusatz, 'Schritt für: Großes 1'); // heute war der erste
+  r.stelleZettel(s, 'normal', DI);
+  assert.deepEqual([r.ansicht(s)[0].zusatz, r.ansicht(s)[0].wann], ['2. Schritt für: Großes 1', '']);
+  r.aendere(s, g, { bis: null, art: 'gross', wann: 'abends' });
+  assert.equal(r.ansicht(s)[0].wann, 'abends');
+  r.hakeAb(s, g);
+  r.erledige(s, g, DI);
+  assert.equal(r.ansicht(s)[0].zusatz, '2. Schritt für: Großes 1');
+});
+
+test('Ziele und Mengen überstehen Speichern, Kaputtes fällt weg', () => {
+  const s = vorrat({ klein: 2 });
+  const z = r.legeZielAn(s, 'Ziel', MO);
+  r.ordneZu(s, z.id, [id(s, 'klein 1')]);
+  r.stelleMenge(s, 'viel', { gross: 2, klein: 5 });
+  s.zieleGesehen = true;
+  assert.deepEqual(r.saeubere(JSON.parse(JSON.stringify(s))), s);
+  assert.deepEqual(oeffne(packe(s, MO)).stand, s);
+  const k = r.saeubere({ aufgaben: [{ text: 'a', ziel: 'gibt es nicht' }], ziele: [null, { id: 'x' }, { id: 'y', text: 'gut' }], mengen: { viel: { gross: 'x' }, quatsch: { klein: 2 } } });
+  assert.equal(k.aufgaben[0].ziel, null);
+  assert.deepEqual(k.ziele.map((x) => x.text), ['gut']);
+  assert.deepEqual(k.mengen, { viel: { gross: 1, klein: 4 } });
+});
