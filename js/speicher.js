@@ -21,6 +21,8 @@ async function auftrag(art, tun) {
   return new Promise((ok, fehler) => {
     const t = db.transaction('werte', art);
     const a = tun(t.objectStore('werte'));
+    // Sofort abschließen, sonst geht die Änderung verloren, wenn die App im selben Moment zugeht
+    if (art === 'readwrite') t.commit?.();
     t.oncomplete = () => ok(a.result);
     t.onerror = t.onabort = () => fehler(t.error);
   });

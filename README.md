@@ -6,7 +6,9 @@ Sie ist für eine Person gemacht. Alle Aufgaben liegen nur auf dem Gerät. In di
 
 ## Stand
 
-**Stufe 1 (29.12.2026): Die Mitteilung kommt an.** Einrichten mit einmaligem Code, Mitteilung jeden Morgen um 9 Uhr deutscher Zeit, Frage nach der Zeit, Übersicht der geschickten Mitteilungen. Der Zettel selbst folgt in Stufe 2.
+**Stufe 1 (29.12.2026): Die Mitteilung kommt an.** Einrichten mit einmaligem Code, Mitteilung jeden Morgen um 9 Uhr deutscher Zeit, Frage nach der Zeit, Übersicht der geschickten Mitteilungen.
+
+**Stufe 2 (29.12.2026): Der Zettel im Alltag.** Aufgaben reinwerfen, mehrere auf einmal einfügen, einsortieren, Zettel abhaken und tauschen, Schritte für Großes, Feierabend, alle Aufgaben, Sicherung. Der Sonntagabend folgt in Stufe 3.
 
 Die App: https://draonscode.github.io/task-manager/
 
@@ -15,6 +17,9 @@ Nach einem Push dauert es ein bis zwei Minuten, bis GitHub sie ausliefert. Die A
 ## Aufbau
 
 - `index.html`, `css/`, `js/`, `sw.js`: die App, ohne Build-Schritt, veröffentlicht über GitHub Pages
+  - `js/regeln.js`: was auf den Zettel kommt. Oben stehen die Stellschrauben, zum Beispiel wie viel „Normal“ ist.
+  - `js/zettel.js`, `js/aufgaben.js`, `js/einrichten.js`: die Bildschirme
+  - `js/vorrat.js`, `js/speicher.js`, `js/sicherung.js`: Speichern auf dem Gerät und Sicherung als Datei
 - `supabase/functions/zettel-wecker/`: der Wecker. Er kennt die Adresse des Geräts für Mitteilungen, aber keine Aufgaben.
 - `supabase/zettel_wecker.sql`: eigenes Schema `zettel` und Zeitplan `zettel-wecken`
 - `pruefung/`: Prüfungen
@@ -22,6 +27,8 @@ Nach einem Push dauert es ein bis zwei Minuten, bis GitHub sie ausliefert. Die A
 ## Prüfen
 
 `npm test` (ohne Installation). Nach jeder Änderung an der App vorher `npm run fassung`, sonst bemerkt das iPhone die neue Fassung nicht.
+
+`npm run klick` bedient die App in Chromium und WebKit und spielt mehrere Tage durch. Dafür braucht es `playwright-core`. Liegt es in einem anderen Ordner, gibt `PLAYWRIGHT=<Ordner>` ihn an. Mit `-- <Ordner>` entstehen Bilder aller Bildschirme.
 
 ## Neuer Code zum Einrichten
 

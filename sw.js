@@ -1,10 +1,11 @@
 // Service Worker: zeigt die Mitteilung an und lässt die App ohne Netz starten.
 // FASSUNG ist der Fingerabdruck aller Dateien unten. „npm run fassung“ trägt ihn ein, die Prüfung merkt, wenn er fehlt.
-const FASSUNG = '31942d25c26f';
+const FASSUNG = 'f9e3b5a88415';
 const SPEICHER = `tageszettel/${FASSUNG}`;
 const DATEIEN = [
   './', 'css/stil.css', 'manifest.webmanifest',
-  'js/app.js', 'js/speicher.js', 'js/tage.js', 'js/wecker.js',
+  'js/app.js', 'js/aufgaben.js', 'js/bau.js', 'js/einrichten.js', 'js/regeln.js', 'js/sicherung.js',
+  'js/speicher.js', 'js/tage.js', 'js/vorrat.js', 'js/wecker.js', 'js/zettel.js',
   'fonts/bricolage-grotesque-latin.woff2', 'fonts/figtree-latin.woff2',
   'icons/icon-180.png', 'icons/icon-192.png',
 ];

@@ -5,6 +5,7 @@
   "description": "Nur für die Prüfung. Die App selbst braucht weder npm noch einen Build-Schritt.",
   "scripts": {
     "test": "node --test pruefung/*.test.mjs",
+    "klick": "node pruefung/klick.mjs",
     "fassung": "node werkzeug/fassung.mjs"
   }
 }
