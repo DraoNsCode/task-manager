@@ -8,6 +8,10 @@ Sie ist für eine Person gemacht. Alle Aufgaben liegen nur auf dem Gerät. In di
 
 **Stufe 1 (29.12.2026): Die Mitteilung kommt an.** Einrichten mit einmaligem Code, Mitteilung jeden Morgen um 9 Uhr deutscher Zeit, Frage nach der Zeit, Übersicht der geschickten Mitteilungen. Der Zettel selbst folgt in Stufe 2.
 
+Die App: https://draonscode.github.io/task-manager/
+
+Nach einem Push dauert es ein bis zwei Minuten, bis GitHub sie ausliefert. Die Adresse vorher nicht abfragen: Ein „nicht gefunden“ bleibt sonst im Zwischenspeicher hängen.
+
 ## Aufbau
 
 - `index.html`, `css/`, `js/`, `sw.js`: die App, ohne Build-Schritt, veröffentlicht über GitHub Pages
