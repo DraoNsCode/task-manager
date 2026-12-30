@@ -1,0 +1,128 @@
+/* Look B: weiße Wochenkarte, darunter jedes Vorhaben als Feld in seiner Farbe */
+@font-face { font-family: Figtree; src: url(../fonts/figtree-latin.woff2) format('woff2'); font-weight: 300 900; font-display: swap; }
+:root { color-scheme: light; --tinte: #1b1d22; --leise: #565b66; --grund: #e9ebee; --linie: #d9dce1; --unten: max(14px, env(safe-area-inset-bottom)); }
+* { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; background: var(--grund); }
+html.fest { overflow: hidden; }
+body { margin: 0; color: var(--tinte); font: 500 16px/1.3 Figtree, -apple-system, 'Segoe UI', sans-serif; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; hyphenate-limit-chars: 12 4 4; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; touch-action: manipulation; border-radius: 8px; }
+ul { list-style: none; margin: 0; padding: 0; }
+p, h1, h2 { margin: 0; }
+h1 { font-size: 29px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; outline: none; hyphens: none; }
+@media (max-width: 370px) { h1 { font-size: 24px; } }
+h2 { font-size: 16px; font-weight: 800; }
+:focus-visible { outline: 3px solid var(--tinte); outline-offset: 2px; }
+h1:focus-visible { outline: none; }
+
+/* ---------- Überblick ---------- */
+main { max-width: 1040px; margin: auto; padding: calc(max(12px, env(safe-area-inset-top)) + 8px) max(14px, env(safe-area-inset-right)) calc(var(--unten) + 88px) max(14px, env(safe-area-inset-left)); }
+.oben { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 0 6px 4px; }
+.datum { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; font-size: 14.5px; color: var(--leise); white-space: nowrap; }
+.datum i { font-style: normal; background: #fff; color: var(--tinte); border-radius: 10px; padding: 6px 8px; font-size: 11px; line-height: 1; letter-spacing: 1px; }
+.woche { background: #fff; border-radius: 20px; padding: 6px 14px; }
+.woche h2 { font-size: 14px; color: var(--leise); font-weight: 700; padding-top: 9px; }
+.fristen + h2 { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--linie); }
+.woche li, .planliste li { display: grid; grid-template-columns: 44px 1fr; align-items: start; }
+.aufgabe { display: block; width: 100%; min-height: 44px; padding: 11px 0; }
+.kasten { width: 44px; min-height: 44px; margin-left: -8px; display: grid; place-items: center; }
+.kasten span { width: 27px; height: 27px; border-radius: 9px; border: 2.4px solid var(--c); display: grid; place-items: center; }
+.kasten svg { width: 18px; fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.kasten.an span { background: var(--c); }
+.kasten.an svg { visibility: visible; }
+.fertig .aufgabe > span { text-decoration: line-through; color: #6c717c; }
+small { display: block; font-size: 14px; margin-top: 3px; color: var(--leise); }
+.zusatz { display: flex; flex-wrap: wrap; gap: 2px 7px; align-items: center; }
+.zusatz > :not(:last-child):not(.frist)::after { content: '·'; margin-left: 7px; color: var(--leise); font-weight: 500; }
+.zusatz b { color: var(--c); font-weight: 700; }
+.frist { background: var(--tinte); color: #fff; border-radius: 6px; padding: 1px 7px; font-weight: 600; font-size: 13px; white-space: nowrap; }
+.notiz { white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.planliste .notiz { display: block; }
+.leer { color: var(--leise); padding: 12px 0; }
+.tafel { display: flex; gap: 10px; margin-top: 10px; align-items: flex-start; }
+.tafel > div { flex: 1 1 0; display: grid; gap: 10px; }
+.feld { background: var(--c); color: #fff; border-radius: 18px; padding: 4px 13px; }
+.feld h2 { padding: 10px 0 9px; }
+.feld h2 button { display: block; width: 100%; margin: -10px 0 -9px; padding: 10px 0 9px; min-height: 40px; }
+.feld li { border-top: 1px solid #ffffff4d; font-size: 15px; }
+.feld .aufgabe { padding: 11px 0; }
+.feld small { font-size: 13.5px; }
+.feld small, .feld .zusatz > ::after { color: #fff !important; }
+.feld .frist { background: #fff; color: var(--tinte); }
+.feld :focus-visible { outline-color: #fff; }
+.hinweis { display: block; width: 100%; min-height: 44px; margin-top: 10px; padding: 11px 4px; color: var(--leise); font-size: 14.5px; text-align: center; text-decoration: underline; text-underline-offset: 3px; }
+.hinweis.dringend { margin: 0 0 10px; padding: 11px 14px; border-radius: 14px; background: #a8260f; color: #fff; font-weight: 700; }
+.unten { position: fixed; inset: auto 0 0; padding: 8px max(14px, env(safe-area-inset-right)) calc(var(--unten) + 4px) max(14px, env(safe-area-inset-left)); background: var(--grund); }
+.unten div { max-width: 1012px; margin: auto; display: flex; gap: 8px; }
+.neu { flex: 1; height: 52px; border-radius: 16px; padding: 0 16px; background: #fff; color: var(--leise); box-shadow: 0 2px 10px #1b1d2226; }
+.planen, .gross { hyphens: none; background: var(--tinte); color: #fff; border-radius: 16px; min-height: 52px; padding: 0 18px; font-weight: 700; text-align: center; }
+.gross.zweite { background: #fff; color: var(--tinte); }
+.stoerung { display: grid; gap: 14px; padding-top: 80px; }
+
+/* ---------- Fenster ---------- */
+dialog { border: 0; padding: 0; margin: 0; color: inherit; background: var(--grund); width: 100%; max-width: none; height: 100dvh; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+dialog::backdrop { background: #1b1d2273; }
+.innen { min-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: calc(max(12px, env(safe-area-inset-top)) + 8px) max(18px, env(safe-area-inset-right)) calc(var(--unten) + 24px) max(18px, env(safe-area-inset-left)); }
+.kopf { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.kopf h1 { font-size: 25px; }
+.text { min-height: 44px; padding: 0 4px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px; }
+.loeschen { align-self: start; color: #a8260f; margin-top: 10px; }
+input[type=text], input[type=date], textarea { border: 1.5px solid #8b909b; background: #fff; border-radius: 14px; padding: 12px 14px; min-height: 52px; font-size: 17px; width: 100%; appearance: none; }
+textarea { resize: none; display: block; overflow: hidden; }
+::placeholder { color: var(--leise); opacity: 1; }
+.text-neu { font-weight: 600; }
+form { display: grid; gap: 10px; }
+.zuletzt { min-height: 21px; color: var(--leise); }
+.angaben { display: grid; gap: 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { min-height: 44px; padding: 8px 15px; border-radius: 13px; background: #fff; font-weight: 600; max-width: 100%; border: 2px solid transparent; }
+.chip[style] { color: var(--c); }
+.chip.an { background: var(--c, var(--tinte)); color: #fff; }
+.chips .neues-vorhaben { width: 162px; min-height: 44px; padding: 8px 14px; font-size: 16px; border-radius: 13px; }
+.fristwahl { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+.fristwahl label { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+.fristwahl input { width: 172px; min-height: 48px; padding: 8px 14px; }
+.knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.notizblock { display: grid; gap: 6px; font-weight: 700; }
+.notizfeld { font-weight: 500; }
+.leise { color: var(--leise); font-size: 14.5px; }
+.menue { display: block; width: 100%; background: #fff; border-radius: 16px; padding: 13px 16px; font-weight: 700; }
+.menue small { font-weight: 500; }
+.menue.farbig { background: var(--c); color: #fff; }
+.menue.farbig small { color: #fff; }
+.innen > div:empty { display: none; }
+.fassung { color: var(--leise); font-size: 13px; }
+.archiv li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #ccd0d7; }
+.code { font-weight: 700; font-size: 18px; min-height: 24px; }
+
+/* ---------- Planen ---------- */
+.planung .innen { padding-bottom: 0; }
+.spanne { color: var(--leise); margin-top: -10px; }
+.planung h2 { font-size: 14px; color: var(--leise); font-weight: 700; padding: 0 2px 7px; }
+.planliste { display: grid; gap: 6px; }
+.planliste li { background: #fff; border-radius: 15px; padding: 1px 14px; }
+.planliste .aufgabe { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: start; }
+.planliste .aufgabe small { grid-column: 1; }
+.planliste em { grid-column: 2; grid-row: 1; font-style: normal; font-size: 13.5px; font-weight: 600; color: var(--leise); line-height: 21px; }
+.planliste .gewaehlt { background: var(--tinte); color: #fff; }
+.gewaehlt small, .gewaehlt em, .gewaehlt .zusatz b, .gewaehlt .zusatz > ::after { color: #fff !important; }
+.gewaehlt .frist { background: #fff; color: var(--tinte); }
+.gewaehlt .kasten span { border-color: #fff; }
+.gewaehlt :focus-visible { outline-color: #fff; }
+.planfuss { position: sticky; bottom: 0; margin: auto -18px 0; padding: 10px 18px calc(var(--unten) + 4px); background: var(--grund); border-top: 1px solid #ccd0d7; }
+.planfuss div { display: flex; justify-content: space-between; align-items: center; }
+.planfuss .gross { min-width: 130px; }
+
+.meldung { position: fixed; z-index: 5; left: 14px; right: 14px; bottom: calc(var(--unten) + 74px); max-width: 480px; margin: auto; display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 52px; padding: 6px 16px; border-radius: 16px; background: var(--tinte); color: #fff; box-shadow: 0 6px 24px #1b1d2259; }
+.meldung button { min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.meldung :focus-visible { outline-color: #fff; }
+
+@media (min-width: 700px) {
+  main { padding-top: 32px; }
+  dialog { width: 600px; height: auto; max-height: calc(100dvh - 64px); margin: 32px auto auto; border-radius: 24px; }
+  .planung { width: 760px; height: calc(100dvh - 64px); }
+  .innen { padding: 22px 26px 26px; }
+  .planfuss { margin-inline: -26px; padding-inline: 26px; padding-bottom: 14px; }
+  .meldung { bottom: 92px; }
+}
+@media (hover: hover) { button:hover { filter: brightness(.96); } .planen:hover, .gross:not(.zweite):hover { filter: brightness(1.5); } }
