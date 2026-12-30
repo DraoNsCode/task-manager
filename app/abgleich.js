@@ -2,7 +2,7 @@
 // Ohne Verbindung läuft die App genauso, nur ohne Sicherung. Das zeigt sie dann auch.
 import { lies, loescheZeilen, merke, tagebuchZeilen } from './speicher.js';
 import { melde } from './tagebuch.js';
-import { allesOffen, offeneSaetze, uebernimm } from './vorrat.js';
+import { allesOffen, offeneSaetze, sage, sichere, uebernimm } from './vorrat.js';
 
 const DIENST = 'https://riykqydzhrdgkweesrze.supabase.co/functions/v1/aufgaben';
 const AUF_EINMAL = 300;
@@ -11,6 +11,7 @@ const WORTE = {
   code: 'Der Code stimmt nicht oder ist abgelaufen.',
   zugang: 'Dieses Gerät ist nicht mehr verbunden.',
   server: 'Die Datenbank antwortet gerade nicht. Die App versucht es weiter.',
+  geraet: 'Dieses Gerät kann gerade nicht speichern. Schließ die App ganz und öffne sie neu.',
 };
 const zustand = { schluessel: null, gesichert: null, fehler: null };
 let laeuft = null, nochmal = false, uhr;
@@ -55,6 +56,7 @@ export function gleicheAb() {
   clearTimeout(uhr);
   if (!zustand.schluessel) return Promise.resolve(false);
   if (laeuft) { nochmal = true; return laeuft; }
+  const hinweis = sicherungsHinweis();
   laeuft = (async () => {
     try {
       do { nochmal = false; await runde(); } while (nochmal);
@@ -63,10 +65,14 @@ export function gleicheAb() {
       await merke('gesichert', zustand.gesichert);
       return true;
     } catch (e) {
-      if (zustand.fehler !== e.art) melde('abgleich_fehler', { art: e.art ?? String(e.message).slice(0, 200) });
-      zustand.fehler = e.art ?? 'server';
+      const art = e.art ?? 'geraet';
+      if (zustand.fehler !== art) melde('abgleich_fehler', { art, text: e.art ? undefined : String(e.message).slice(0, 200) });
+      zustand.fehler = art;
       return false;
-    } finally { laeuft = null; }
+    } finally {
+      laeuft = null;
+      if (sicherungsHinweis() !== hinweis) sage('sicherung');
+    }
   })();
   return laeuft;
 }
@@ -76,7 +82,7 @@ export async function ladeZustand() {
   zustand.schluessel = (await lies('schluessel')) ?? null;
   zustand.gesichert = (await lies('gesichert')) ?? null;
   // Trägt Claude etwas ein, steht es auch in der offenen App innerhalb einer Minute da.
-  setInterval(() => document.visibilityState === 'visible' && gleicheAb(), 40000);
+  setInterval(() => document.visibilityState === 'visible' && sichere().then(gleicheAb), 40000);
 }
 
 const wann = (ms) => {
@@ -109,5 +115,6 @@ export async function verbinde(code) {
   zustand.fehler = null;
   melde('verbunden');
   await gleicheAb();
+  sage('sicherung');
 }
 export const neuerCode = async () => (await frageAlsGeraet('code')).code;

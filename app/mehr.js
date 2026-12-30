@@ -5,8 +5,8 @@ import { FASSUNG } from './fassung.js';
 import { ausschalten, einschalten, mitteilungsStand } from './mitteilung.js';
 import { offene, vorhabenListe } from './regeln.js';
 import { kurzerTag, tagVon } from './tage.js';
-import { lage, melde } from './tagebuch.js';
-import { aendere, alle, finde } from './vorrat.js';
+import { lage } from './tagebuch.js';
+import { aendere, alle, finde, merkeNotiz } from './vorrat.js';
 
 const eintrag = (titel, unter, t, onclick) => h('button', { class: 'menue', t, onclick }, h('span', null, titel), unter && h('small', null, unter));
 
@@ -28,16 +28,24 @@ export function oeffneMehr() {
     }));
   };
   zeigeSicherung();
-  zeigeMitteilung();
+  zeigeMitteilung().catch(() => {}); // kann das Gerät gerade nicht lesen, fehlt nur diese Zeile
 }
 
 function oeffneNotiz(bildschirm) {
   const feld = h('textarea', { class: 'notizfeld', rows: 5, 'aria-label': 'Notiz an Claude', placeholder: 'Ein Satz genügt' });
-  const fertig = entwurf(() => (feld.value.trim() ? { art: 'notiz', text: feld.value.trim(), bei: bildschirm } : null));
+  const id = crypto.randomUUID(), notiz = () => (feld.value.trim() ? { art: 'notiz', id, text: feld.value.trim(), bei: bildschirm } : null);
+  const angefangen = entwurf(feld, notiz);
   fenster('notiz', 'Notiz an Claude', (schliesse) => [kopf('Notiz an Claude', schliesse, 'Schließen'), feld,
-    h('button', { class: 'gross', t: 'notiz-merken', onclick: () => { if (feld.value.trim()) { schliesse(); sageKurz('Gemerkt.'); } } }, 'Merken'),
+    h('button', { class: 'gross', t: 'notiz-merken', onclick: () => { if (feld.value.trim()) schliesse(); } }, 'Merken'),
     h('p', { class: 'leise' }, 'Die Notiz bleibt bei deinen Nutzungsdaten. Claude liest sie, wenn du ihn auswerten lässt.')],
-  { beimSchliessen: () => { if (feld.value.trim()) melde('notiz_an_claude', { text: feld.value.trim().slice(0, 4000), bei: bildschirm }); fertig(); } });
+  {
+    beimSchliessen: () => {
+      if (!notiz()) return angefangen.beende();
+      const geklappt = merkeNotiz(notiz());
+      angefangen.beende(geklappt);
+      geklappt.then((ok) => sageKurz(ok ? 'Gemerkt.' : 'Die Notiz ist noch nicht gespeichert.'));
+    },
+  });
   feld.focus();
 }
 
@@ -63,9 +71,11 @@ export function oeffneVorhaben(id, danach) {
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
   const sichere = () => { if (name.value.trim() && name.value.trim() !== finde(id).name) aendere(id, { name: name.value }, 'vorhaben'); };
   name.addEventListener('change', sichere);
+  const beimVerlassen = () => document.visibilityState === 'hidden' && sichere();
+  document.addEventListener('visibilitychange', beimVerlassen);
   fenster('vorhaben', 'Vorhaben', (schliesse) => [kopf('Vorhaben', schliesse), name,
     h('button', { class: 'text loeschen', t: 'vorhaben-loeschen', onclick: () => { const zurueck = aendere(id, { weg: new Date().toISOString() }, 'vorhaben'); schliesse(); sageKurz('Gelöscht. Die Aufgaben bleiben.', zurueck); } }, 'Vorhaben löschen')],
-  { beimSchliessen: () => { sichere(); danach?.(); } });
+  { beimSchliessen: () => { document.removeEventListener('visibilitychange', beimVerlassen); sichere(); danach?.(); } });
 }
 
 export function oeffneSicherung() {
@@ -76,7 +86,7 @@ export function oeffneSicherung() {
     if (s.verbunden) {
       const code = h('p', { class: 'code', role: 'status' });
       mitte.replaceChildren(
-        h('button', { class: 'gross', t: 'jetzt-sichern', onclick: async () => { await gleicheAb(true); zeichne(); } }, 'Jetzt sichern'),
+        h('button', { class: 'gross', t: 'jetzt-sichern', onclick: async () => { stand.textContent = 'Sichert …'; await gleicheAb(); zeichne(); } }, 'Jetzt sichern'),
         h('button', { class: 'gross zweite', t: 'geraet-dazu', onclick: async () => { try { code.textContent = `Code: ${await neuerCode()}. Er gilt 15 Minuten.`; } catch (e) { code.textContent = e.message; } } }, 'Weiteres Gerät verbinden'), code);
     } else {
       const feld = h('input', { type: 'text', class: 'text-neu', placeholder: 'Code', 'aria-label': 'Code', autocomplete: 'off', autocapitalize: 'characters', maxlength: 12 });

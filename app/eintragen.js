@@ -23,7 +23,12 @@ export function vorhabenWahl(gewaehlt, waehle) {
     neu.value = '';
     setze(v.id);
     // Wer nach dem Tippen gleich etwas anderes antippt, löst das hier aus. Der neue Knopf darf ihm das Ziel nicht verschieben.
-    setTimeout(() => { if (!knoepfe.has(v.id)) dazu(v); zeige(gewaehlt); }, 300);
+    const zeigeNeuen = () => {
+      if (document.querySelector('button:active')) return setTimeout(zeigeNeuen, 100); // hält noch einen Knopf gedrückt
+      if (!knoepfe.has(v.id)) dazu(v);
+      zeige(gewaehlt);
+    };
+    setTimeout(zeigeNeuen, 300);
   };
   neu.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); uebernimm(); } });
   neu.addEventListener('change', uebernimm);
@@ -36,23 +41,31 @@ export function fristWahl(wert, waehle) {
   const box = h('div', { class: 'fristwahl' }, h('label', null, 'Frist ', feld), weg);
   box.setze = (w) => { feld.value = w ?? ''; weg.hidden = !w; };
   weg.hidden = !wert;
-  feld.addEventListener('change', () => { weg.hidden = !feld.value; waehle(feld.value || null); });
+  const jahr = () => Number(feld.value.split('-')[0]);
+  feld.addEventListener('change', () => { weg.hidden = !feld.value; if (!feld.value || jahr() >= 2000) waehle(feld.value || null); });
+  // Beim Tippen am PC ist das Jahr zwischendurch unvollständig. Erst beim Verlassen gilt: „27“ heißt 2027, anderes Unmögliches verschwindet sichtbar.
+  feld.addEventListener('blur', () => {
+    if (!feld.value || jahr() >= 2000) return;
+    const w = jahr() >= 10 && jahr() < 100 ? `20${feld.value.slice(2)}` : null;
+    box.setze(w);
+    waehle(w);
+  });
   return box;
 }
 
 export function oeffneEintragen() {
   const anfang = Date.now(), seit = seitOeffnen();
   const w = { vorhaben: null, frist: null, schnell: false, woche: false };
-  let gespeichert = 0, erstesZeichen = null;
+  let gespeichert = 0, erstesZeichen = null, id = crypto.randomUUID();
   const feld = h('input', { type: 'text', class: 'text-neu', placeholder: 'Was ist zu tun?', 'aria-label': 'Neue Aufgabe', enterkeyhint: 'done', autocomplete: 'off', autocapitalize: 'sentences' });
   const zuletzt = h('p', { class: 'zuletzt', role: 'status' });
   const schalter = (text, name) => { const c = chip(text, false, () => { w[name] = !w[name]; schalte(c, w[name]); }, { t: `waehle-${name}` }); return c; };
   const woche = schalter('Diese Woche', 'woche'), schnell = schalter('Geht schnell', 'schnell');
   const frist = fristWahl(null, (f) => { w.frist = f; });
   // Zu langer Text wird nicht abgeschnitten, sondern steht ganz in der Notiz.
-  const alsAufgabe = () => ({ text: feld.value.trim(), notiz: feld.value.trim().length > TEXT_LAENGE ? feld.value.trim() : '', ...w });
+  const alsAufgabe = () => ({ id, text: feld.value.trim(), notiz: feld.value.trim().length > TEXT_LAENGE ? feld.value.trim() : '', ...w });
   const speichere = () => {
-    if (!feld.value.trim()) return;
+    if (!feld.value.trim()) return true;
     const a = legeAn(alsAufgabe(), 'eintragen');
     melde('eintrag', {
       dauer_ms: Date.now() - (gespeichert ? erstesZeichen ?? Date.now() : anfang), seit_oeffnen_ms: gespeichert ? null : seit + (Date.now() - anfang), nummer: gespeichert + 1,
@@ -61,15 +74,21 @@ export function oeffneEintragen() {
     gespeichert++;
     feld.value = '';
     erstesZeichen = null;
-    sichere().then((ok) => { zuletzt.textContent = ok ? `Eingetragen: ${a.text}` : `Noch nicht gespeichert: ${a.text}`; });
+    id = crypto.randomUUID();
+    const geklappt = sichere();
+    geklappt.then((ok) => {
+      zuletzt.textContent = ok ? `Eingetragen: ${a.text}` : `Noch nicht gespeichert: ${a.text}`;
+      if (ok && feld.isConnected) angefangen.halteFest();
+    });
     Object.assign(w, { frist: null, schnell: false, woche: false }); // das Vorhaben bleibt, falls gleich mehr dazu kommt
     schalte(woche, false);
     schalte(schnell, false);
     frist.setze(null);
     feld.focus();
+    return geklappt;
   };
   feld.addEventListener('input', () => { erstesZeichen ??= Date.now(); });
-  const beendeEntwurf = entwurf(() => (feld.value.trim() ? { art: 'aufgabe', ...alsAufgabe() } : null));
+  const angefangen = entwurf(feld, () => (feld.value.trim() ? { art: 'aufgabe', ...alsAufgabe() } : null));
   fenster('eintragen', 'Neue Aufgabe', (schliesse) => [
     kopf('Neue Aufgabe', schliesse),
     h('form', { onsubmit: (e) => { e.preventDefault(); speichere(); } }, feld, h('button', { class: 'gross', t: 'eintragen' }, 'Eintragen')),
@@ -77,9 +96,8 @@ export function oeffneEintragen() {
   ], {
     beimSchliessen: () => {
       // Angefangener Text geht nicht verloren: Wer „Fertig“ tippt, meint fertig.
-      if (feld.value.trim()) speichere();
-      else if (!gespeichert) melde('eintrag_abgebrochen', { dauer_ms: Date.now() - anfang, hatte_text: Boolean(erstesZeichen) });
-      beendeEntwurf();
+      if (!feld.value.trim() && !gespeichert) melde('eintrag_abgebrochen', { dauer_ms: Date.now() - anfang, hatte_text: Boolean(erstesZeichen) });
+      angefangen.beende(speichere());
     },
   });
   feld.focus();

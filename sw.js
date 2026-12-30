@@ -1,6 +1,6 @@
 // Service Worker: lässt die App ohne Netz starten und zeigt die Mitteilung am Sonntag an.
 // FASSUNG ist der Fingerabdruck aller Dateien unten. „npm run fassung“ trägt ihn ein, die Prüfung merkt, wenn er fehlt.
-const FASSUNG = 'f2c2fb6edb2d';
+const FASSUNG = '2edae3521b74';
 const SPEICHER = `aufgaben-app/${FASSUNG}`;
 const DATEIEN = [
   './', 'manifest.webmanifest', 'app/stil.css', 'app/wache.js',

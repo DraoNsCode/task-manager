@@ -262,7 +262,7 @@ const ablaeufe = {
     await g.s.locator('.datum').click();
     await g.knopf(/^Sicherung/).click();
     await g.knopf('Jetzt sichern').click();
-    await g.ruhe();
+    await g.s.getByText(/^Zuletzt gesichert/).waitFor(); // vorher steht dort „Sichert …“
     const zeilen = [...server.tagebuch.values()], arten = new Set(zeilen.map((z) => z.art));
     for (const art of ['besuch', 'gezeichnet', 'erste_handlung', 'tipp', 'ansicht', 'ansicht_zu', 'planung', 'planung_fertig', 'geaendert', 'notiz_an_claude']) assert.ok(arten.has(art), `Tagebuch: ${art} fehlt`);
     assert.equal(zeilen.find((z) => z.art === 'notiz_an_claude').daten.text, 'Das Feld ist zu klein');
@@ -433,6 +433,109 @@ const ablaeufe = {
     await h.s.reload();
     await h.s.getByText('Es ist nichts offen.').waitFor();
     await h.k.close();
+  },
+  async 'Seltene Lagen, in denen früher etwas verloren ging'() {
+    const server = neuerServer([...VORHABEN, ...AUFGABEN]);
+    const g = await geraet(server, { schluessel: 'alt-schluessel' });
+    const stoere = () => g.s.evaluate(() => { window.__echt ??= IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = () => { throw new DOMException('weg', 'InvalidStateError'); }; });
+    const heile = () => g.s.evaluate(() => { IDBDatabase.prototype.transaction = window.__echt; });
+    const neuGeladen = async () => { await g.s.reload(); await g.s.locator('main h1').waitFor(); };
+    const wieOft = (text, s = g.s) => s.locator('main .aufgabe', { hasText: text }).count();
+    // Getippt und ohne Vorwarnung beendet (Absturz, leerer Akku)
+    await g.knopf('Neue Aufgabe').click();
+    await g.s.keyboard.type('Ohne Vorwarnung');
+    await g.s.clock.runFor(600);
+    await g.s.waitForTimeout(150);
+    await neuGeladen();
+    await g.s.locator('main .aufgabe', { hasText: 'Ohne Vorwarnung' }).waitFor();
+    // Getippt, eingetragen, beendet: nur einmal da. Getippt und wieder gelöscht: gar nicht.
+    await g.knopf('Neue Aufgabe').click();
+    await g.s.keyboard.type('Genau einmal');
+    await g.s.clock.runFor(600);
+    await g.s.keyboard.press('Enter');
+    await g.s.getByText('Eingetragen: Genau einmal').waitFor();
+    await g.s.keyboard.type('Verworfen');
+    await g.s.clock.runFor(600);
+    await g.s.getByPlaceholder('Was ist zu tun?').fill('');
+    await g.s.clock.runFor(600);
+    await g.s.waitForTimeout(150);
+    await neuGeladen();
+    await g.s.locator('main .aufgabe', { hasText: 'Genau einmal' }).waitFor();
+    await neuGeladen();
+    assert.deepEqual([await wieOft('Ohne Vorwarnung'), await wieOft('Genau einmal'), await wieOft('Verworfen')], [1, 1, 0]);
+    // Speichern scheitert, inzwischen ändert ein anderes Gerät dieselbe Aufgabe: Das Neuere bleibt
+    await stoere();
+    await g.haken('Kette ölen').click();
+    await g.s.locator('.dringend').waitFor();
+    const kette = AUFGABEN.find((a) => a.text === 'Kette ölen');
+    const { id, ...daten } = kette;
+    server.setze(id, { ...daten, notiz: 'Neu vom PC' }, Date.parse('2027-01-06T18:30:00+01:00'));
+    await heile();
+    await g.s.evaluate(() => dispatchEvent(new Event('online')));
+    await g.s.locator('.aufgabe', { hasText: 'Neu vom PC' }).waitFor();
+    if (await g.s.locator('.dringend').count()) await g.s.locator('.dringend').click();
+    await g.s.locator('.dringend').waitFor({ state: 'detached' });
+    await neuGeladen();
+    await g.s.locator('.aufgabe', { hasText: 'Neu vom PC' }).waitFor();
+    assert.equal(server.eintrag.get(id).daten.notiz, 'Neu vom PC');
+    // Der Hinweis ist auch zu sehen, wenn man nach unten gescrollt hat
+    await stoere();
+    await g.s.locator('.aufgabe', { hasText: 'Einladung entwerfen' }).click();
+    await g.knopf('Erledigt').click();
+    await g.s.locator('.dringend').waitFor();
+    const oben = await g.s.evaluate(() => [scrollY, document.querySelector('.dringend').getBoundingClientRect().top]);
+    assert.ok(oben[0] > 300 && oben[1] >= 0 && oben[1] < 100, `Hinweis bei ${oben}`);
+    await g.bild('33-hinweis-gescrollt');
+    // Eine Notiz an Claude geht dabei nicht still verloren
+    await g.s.locator('.datum').click();
+    await g.knopf(/Notiz an Claude/).click();
+    await g.s.locator('dialog textarea').fill('Lange Notiz '.repeat(500));
+    await g.knopf('Merken').click();
+    await g.s.getByText('Die Notiz ist noch nicht gespeichert.').waitFor();
+    await heile();
+    await g.s.clock.runFor(41000); // die App versucht es von selbst weiter
+    await g.s.locator('.dringend').waitFor({ state: 'detached' });
+    await g.s.waitForTimeout(600);
+    assert.equal([...server.tagebuch.values()].find((z) => z.art === 'notiz_an_claude')?.daten.text.length, 'Lange Notiz '.repeat(500).trim().length);
+    // Zwei Fenster nebeneinander: Jedes erfährt sofort, was das andere geändert hat
+    const b = await g.k.newPage();
+    await b.goto(ADRESSE);
+    await b.locator('.aufgabe', { hasText: 'Lektion 4 wiederholen' }).click();
+    await g.s.locator('.aufgabe', { hasText: 'Lektion 4 wiederholen' }).click();
+    await g.s.getByLabel('Notiz').fill('Seite 40');
+    await g.knopf('Fertig', g.fenster()).click();
+    await g.s.waitForTimeout(300);
+    await b.getByRole('button', { name: 'Geht schnell', exact: true }).click();
+    await b.getByRole('button', { name: 'Fertig', exact: true }).click();
+    await g.s.locator('.aufgabe', { hasText: 'Lektion 4 wiederholen' }).filter({ hasText: 'geht schnell' }).filter({ hasText: 'Seite 40' }).waitFor();
+    await b.close();
+    // Jahr am PC zweistellig getippt
+    await g.knopf('Neue Aufgabe').click();
+    await g.s.keyboard.type('Kurzes Jahr');
+    await g.s.getByLabel('Frist').fill('0027-02-02');
+    await g.knopf('Eintragen').click();
+    await g.knopf('Fertig', g.fenster()).click();
+    await g.s.locator('.aufgabe', { hasText: 'Kurzes Jahr' }).getByText('bis Di, 2. Feb.').waitFor();
+    // Gelöschtes Vorhaben unter gleichem Namen neu angelegt: Es ist das alte, nicht ein zweites
+    await g.knopf('Balkon').click();
+    await g.knopf('Vorhaben löschen').click();
+    await g.knopf('Neue Aufgabe').click();
+    await g.s.keyboard.type('Geländer streichen');
+    await g.s.getByPlaceholder('Neues Vorhaben').fill('balkon');
+    await g.s.keyboard.press('Escape');
+    await g.s.locator('.feld', { hasText: 'Balkon' }).getByText('Geländer streichen').waitFor();
+    assert.equal(await g.s.locator('.feld h2', { hasText: /balkon/i }).count(), 1);
+    await g.k.close();
+    // Nach dem Verbinden verschwindet der Hinweis im Überblick sofort
+    const n = await geraet(neuerServer());
+    await n.s.locator('.hinweis').click();
+    await n.s.getByPlaceholder('Code').fill('ABCD-2345');
+    await n.knopf('Verbinden').click();
+    await n.s.getByText(/Zuletzt gesichert/).waitFor();
+    await n.knopf('Fertig', n.fenster()).click();
+    await n.s.waitForTimeout(100);
+    assert.equal(await n.s.locator('.hinweis').count(), 0);
+    await n.k.close();
   },
   async 'Aktualisierung auf eine neue Fassung'() {
     const server = neuerServer([...VORHABEN, ...AUFGABEN]);

@@ -11,7 +11,11 @@ export const alle = () => [...vorrat.values()].map((e) => e.daten);
 export const finde = (id) => vorrat.get(id)?.daten ?? null;
 export const vorhabenVon = (a) => { const v = finde(a.vorhaben); return v && !v.weg ? v : null; };
 export const beiAenderung = (tun) => hoerer.add(tun);
-const sage = (grund) => { for (const t of hoerer) t(grund); };
+export const sage = (grund) => { for (const t of hoerer) t(grund); };
+
+// Ist die App zweimal offen, sagt ein Fenster dem anderen Bescheid, sobald sich auf dem Gerät etwas geändert hat.
+const funk = typeof BroadcastChannel === 'function' ? new BroadcastChannel('aufgaben-app') : null;
+if (funk) funk.onmessage = () => liesNach().then((neu) => { if (neu) sage('anderswo'); }).catch(() => {});
 
 export async function lade() {
   for (const e of await alleEintraege()) { const d = saeubere(e.daten); if (d) vorrat.set(d.id, { ...e, daten: d }); }
@@ -20,17 +24,20 @@ export async function lade() {
 }
 /** Holt, was ein zweites Fenster auf demselben Gerät inzwischen gespeichert hat */
 export async function liesNach() {
+  let neu = 0;
   for (const e of await alleEintraege()) {
     const da = vorrat.get(e.id), daten = saeubere(e.daten);
-    if (daten && (!da || e.z > da.z || (e.z === da.z && da.offen && !e.offen))) vorrat.set(e.id, { ...e, daten });
+    if (daten && (!da || e.z > da.z || (e.z === da.z && da.offen && !e.offen))) { vorrat.set(e.id, { ...e, daten }); neu++; }
   }
+  return neu;
 }
 async function zieheUm() {
   const [stand, wecker] = await Promise.all([ausAlterDatenbank('stand'), ausAlterDatenbank('wecker')]);
   const { saetze, zeilen } = verbuche(ausAlterApp(stand).map((d) => [null, d]), 'umzug');
   const werte = { umzug: { zeit: new Date().toISOString(), anzahl: saetze.length } };
   if (wecker?.schluessel && !(await lies('schluessel'))) werte.schluessel = wecker.schluessel;
-  await schreibe(saetze, zeilen, werte); // alles zusammen, damit nach einem Abbruch nichts doppelt kommt
+  // Alles zusammen und nur einmal, auch nach einem Abbruch oder wenn zwei Fenster zugleich starten
+  if (!(await schreibe(saetze, zeilen, werte, 'umzug'))) return liesNach();
   for (const s of saetze) vorrat.set(s.id, s);
   lage.umgezogen = saetze.length;
 }
@@ -57,13 +64,14 @@ const rest = { saetze: new Map(), zeilen: [] };
 let kette = Promise.resolve(true);
 async function schreibeRest() {
   const saetze = [...rest.saetze.values()], zeilen = [...rest.zeilen];
-  if (!saetze.length) return true;
+  if (!saetze.length && !zeilen.length) return true;
   try { await schreibe(saetze, zeilen); } catch {
     if (!lage.gestoert) { lage.gestoert = true; sage('gestoert'); }
     return false;
   }
   for (const s of saetze) if (rest.saetze.get(s.id) === s) rest.saetze.delete(s.id);
   rest.zeilen.splice(0, zeilen.length);
+  funk?.postMessage('neu');
   if (lage.gestoert) { lage.gestoert = false; sage('hier'); }
   return true;
 }
@@ -78,7 +86,16 @@ function anstossen(paare, wo) {
   sage('hier');
 }
 
+/** Eine Notiz an Claude steht im Tagebuch, darf aber anders als die übrigen Zeilen nie still verloren gehen. */
+export function merkeNotiz({ id = crypto.randomUUID(), text, bei }) {
+  rest.zeilen.push({ ...neueZeile('notiz_an_claude', { text, bei }), id });
+  const geklappt = sichere();
+  sage('hier'); // löst auch das Sichern in der Datenbank aus
+  return geklappt;
+}
+
 export function legeAn(felder, wo) {
+  if (felder.id && finde(felder.id)) { aendere(felder.id, felder, wo); return finde(felder.id); }
   const d = saeubere({ id: crypto.randomUUID(), art: 'aufgabe', angelegt: new Date().toISOString(), ...felder });
   if (d) anstossen([[null, d]], wo);
   return d;
@@ -93,8 +110,12 @@ export function aendere(id, felder, wo) {
   return () => aendere(id, zurueck, 'zurueck');
 }
 export function neuesVorhaben(name, wo) {
-  const gleich = vorhabenListe(alle()).find((v) => v.name.toLocaleLowerCase('de') === name.trim().toLocaleLowerCase('de'));
-  return gleich ?? legeAn({ art: 'vorhaben', name, farbe: freieFarbe(alle()) }, wo);
+  const heisstSo = (v) => v.art === 'vorhaben' && v.name.toLocaleLowerCase('de') === name.trim().toLocaleLowerCase('de');
+  const gleich = vorhabenListe(alle()).find(heisstSo);
+  if (gleich) return gleich;
+  const geloescht = alle().filter((v) => heisstSo(v) && v.weg).sort((a, b) => b.weg.localeCompare(a.weg))[0];
+  if (geloescht) { aendere(geloescht.id, { weg: null }, wo); return finde(geloescht.id); } // sonst gäbe es nach dem Zurückholen zwei davon
+  return legeAn({ art: 'vorhaben', name, farbe: freieFarbe(alle()) }, wo);
 }
 export function merkePlanung() {
   const jetzt = new Date().toISOString();
@@ -106,6 +127,7 @@ export function merkePlanung() {
 
 /** Danach schickt der Abgleich jeden Eintrag noch einmal. */
 export async function allesOffen() {
+  await liesNach();
   for (const e of vorrat.values()) e.offen = true;
   await schreibe([...vorrat.values()], []);
 }
@@ -128,7 +150,12 @@ export async function uebernimm(gesendet, empfangen) {
   }
   if (!saetze.size) return 0;
   await schreibe([...saetze.values()], []);
-  for (const s of saetze.values()) { const da = vorrat.get(s.id); if (!da || da.z <= s.z) vorrat.set(s.id, s); }
+  for (const s of saetze.values()) {
+    const da = vorrat.get(s.id);
+    if (!da || da.z <= s.z) vorrat.set(s.id, s);
+    if (rest.saetze.get(s.id)?.z <= s.z) rest.saetze.delete(s.id); // ist überholt
+  }
+  funk?.postMessage('neu');
   if (neues) { melde('neues_vom_server', { anzahl: neues }); sage('server'); }
   return neues;
 }

@@ -36,11 +36,27 @@ export const chip = (text, an, onclick, { farbe, t } = {}) => h('button', { type
 
 export function schalte(c, an) { c.classList.toggle('an', an); c.setAttribute('aria-pressed', String(an)); }
 
-/** Hält Angefangenes fest, falls das iPhone die App beendet. Beim nächsten Start übernimmt es app.js. Zurück kommt, wie man damit aufhört. */
-export function entwurf(liefere) {
-  const halteFest = () => { if (document.visibilityState === 'hidden') merke('entwurf', liefere()).catch(() => {}); };
-  document.addEventListener('visibilitychange', halteFest);
-  return () => { document.removeEventListener('visibilitychange', halteFest); merke('entwurf', null).catch(() => {}); };
+/**
+ * Hält Angefangenes fest, falls das iPhone die App beendet. Beim nächsten Start übernimmt es app.js.
+ * liefere() gibt den Entwurf mit fester Nummer zurück oder null. So entsteht daraus nie etwas doppelt.
+ */
+export function entwurf(feld, liefere) {
+  let uhr;
+  const halteFest = () => { clearTimeout(uhr); merke('entwurf', liefere()).catch(() => {}); };
+  const beimTippen = () => { clearTimeout(uhr); uhr = setTimeout(halteFest, 400); };
+  const beimVerlassen = () => { if (document.visibilityState === 'hidden') halteFest(); };
+  feld.addEventListener('input', beimTippen);
+  document.addEventListener('visibilitychange', beimVerlassen);
+  return {
+    halteFest,
+    /** Aufhören. Gelöscht wird der Entwurf erst, wenn das Fertige gespeichert ist. */
+    async beende(gespeichert = true) {
+      clearTimeout(uhr);
+      feld.removeEventListener('input', beimTippen);
+      document.removeEventListener('visibilitychange', beimVerlassen);
+      if (await gespeichert) await merke('entwurf', null).catch(() => {});
+    },
+  };
 }
 
 /** Öffnet ein Fenster über dem Überblick. fuelle(schliesse) liefert den Inhalt, beimSchliessen läuft genau einmal. */
@@ -49,6 +65,8 @@ export function fenster(name, titel, fuelle, { art = 'seite', beimSchliessen } =
   let zu = false;
   const d = h('dialog', { class: art, 'aria-label': titel, ort: name });
   const schliesse = () => {
+    if (zu) return;
+    if (d.contains(document.activeElement)) document.activeElement.blur(); // damit gilt, was noch in einem Feld steht
     if (zu) return;
     zu = true;
     beimSchliessen?.();

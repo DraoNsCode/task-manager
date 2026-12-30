@@ -6,7 +6,7 @@ import { oeffnePlanen } from './planen.js';
 import { melde, starteTagebuch } from './tagebuch.js';
 import { ordneNeu, zeichne, zeichneNach } from './uebersicht.js';
 import { lies, merke } from './speicher.js';
-import { aendere, beiAenderung, lade, lage, legeAn, liesNach, sichere } from './vorrat.js';
+import { aendere, beiAenderung, finde, lade, lage, legeAn, liesNach, merkeNotiz, sichere } from './vorrat.js';
 
 const von = new URLSearchParams(location.search).get('von');
 if (location.search) history.replaceState(null, '', './');
@@ -28,11 +28,11 @@ async function starte() {
   });
   await uebernimmEntwurf().catch(() => {});
   document.addEventListener('visibilitychange', async () => {
+    const gespeichert = await sichere(); // auch beim Verlassen, falls es vorhin nicht geklappt hat
     if (document.visibilityState === 'visible') {
       const offen = document.querySelector('dialog');
-      if (neueFassung && !offen) return location.reload();
+      if (neueFassung && !offen && gespeichert) return location.reload();
       navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); // bleibt die App lange offen, fragt sonst niemand nach
-      await sichere();
       await liesNach().catch(() => {});
       if (!offen) { ordneNeu(); zeichneNach(); }
     }
@@ -52,8 +52,8 @@ async function starte() {
 async function uebernimmEntwurf() {
   const e = await lies('entwurf');
   if (!e) return;
-  if (e.art === 'notiz') await melde('notiz_an_claude', { text: e.text.slice(0, 4000), bei: e.bei });
-  else {
+  if (e.art === 'notiz') { if (!(await merkeNotiz(e))) return; }
+  else if (!finde(e.id)) { // sonst war er schon eingetragen, nur das Aufräumen fehlte
     const { art, ...felder } = e, a = legeAn(felder, 'entwurf');
     if (a) sageKurz(`Eingetragen: ${a.text}`, () => aendere(a.id, { weg: new Date().toISOString() }, 'zurueck'));
     if (!(await sichere())) return;
@@ -66,10 +66,10 @@ if ('serviceWorker' in navigator) {
   const hatte = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.register('sw.js').catch((e) => melde('fehler', { text: `Offline-Teil: ${e?.message ?? e}`.slice(0, 300) }));
   // Eine neue Fassung gilt gleich nach dem Öffnen, aber nie mitten in der Benutzung. Sonst beim nächsten Hinschauen.
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
     if (!hatte) return;
-    if (!document.querySelector('dialog') && performance.now() < 8000) location.reload();
-    else neueFassung = true;
+    neueFassung = true;
+    if (performance.now() < 8000 && (await sichere()) && !document.querySelector('dialog')) location.reload();
   });
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.art === 'planen' && lage.geladen) oeffnePlanen('mitteilung'); });
 }
