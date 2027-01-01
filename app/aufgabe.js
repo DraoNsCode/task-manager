@@ -1,10 +1,34 @@
 // Eine Aufgabe ansehen und ändern. Es gibt kein Speichern, jede Änderung gilt sofort.
-import { chip, fenster, h, kopf, sageKurz, schalte } from './bau.js';
-import { fristWahl, vorhabenWahl } from './eintragen.js';
-import { NOTIZ_LAENGE, TEXT_LAENGE } from './regeln.js';
+import { fenster, h, kopf, sageKurz } from './bau.js';
+import { fristWahl } from './eintragen.js';
+import { leseText, NOTIZ_LAENGE, TEXT_LAENGE } from './regeln.js';
+import { tagVon } from './tage.js';
 import { aendere, finde } from './vorrat.js';
 
 const waechst = (f) => { f.style.height = 'auto'; f.style.height = `${f.scrollHeight + 2}px`; };
+
+/** „Gelesen bis Seite 24 von 80“ mit Minus und Plus, oder die Zahl tippen */
+function leseWahl(id) {
+  const lesen = () => finde(id).lesen, { einheit, von, bis } = lesen();
+  const feld = h('input', { type: 'text', inputmode: 'numeric', class: 'zahl', maxlength: 5, 'aria-label': `Gelesen bis ${einheit}`, autocomplete: 'off', enterkeyhint: 'done' });
+  const stand = h('p', { class: 'leise', role: 'status' });
+  const knopf = (n, wort, zeichen) => h('button', { type: 'button', class: 'schritt', t: n > 0 ? 'lesen-plus' : 'lesen-minus', 'aria-label': wort, onclick: () => setze(lesen().stand + n) }, zeichen);
+  const weniger = knopf(-1, `${einheit} zurück`, '−'), mehr = knopf(1, `${einheit} weiter`, '+');
+  const zeige = () => {
+    const l = lesen();
+    feld.value = l.stand < von ? '' : l.stand;
+    weniger.disabled = l.stand < von;
+    mehr.disabled = l.stand >= bis;
+    stand.textContent = leseText(l, finde(id).frist, tagVon());
+  };
+  const setze = (n) => { aendere(id, { lesen: { ...lesen(), stand: Math.min(bis, Math.max(von - 1, n)) } }, 'aufgabe'); zeige(); };
+  feld.addEventListener('change', () => { const n = parseInt(feld.value, 10); setze(Number.isNaN(n) ? von - 1 : n); });
+  feld.addEventListener('keydown', (e) => { if (e.key === 'Enter') feld.blur(); });
+  zeige();
+  const box = h('div', { class: 'lesewahl' }, h('div', { class: 'reihe' }, h('span', null, `Bis ${einheit}`), weniger, feld, mehr, h('span', null, `von ${bis}`)), stand);
+  box.zeige = zeige;
+  return box;
+}
 
 export function oeffneAufgabe(id) {
   const text = h('textarea', { class: 'text-neu', rows: 1, maxlength: TEXT_LAENGE, 'aria-label': 'Aufgabe', enterkeyhint: 'done', value: finde(id).text });
@@ -23,17 +47,16 @@ export function oeffneAufgabe(id) {
   const beimVerlassen = () => document.visibilityState === 'hidden' && sichere();
   document.addEventListener('visibilitychange', beimVerlassen);
 
-  const a = finde(id), aendern = (felder) => aendere(id, felder, 'aufgabe');
-  const schnell = chip('Geht schnell', a.schnell, () => { const an = !finde(id).schnell; aendern({ schnell: an }); schalte(schnell, an); }, { t: 'aendere-schnell' });
-  const wahl = h('div', { class: 'angaben' }, vorhabenWahl(a.vorhaben, (vorhaben) => aendern({ vorhaben })), h('div', { class: 'chips' }, schnell), fristWahl(a.frist, (frist) => aendern({ frist })));
+  const a = finde(id);
+  const lesen = a.lesen && leseWahl(id);
+  const frist = fristWahl(a.frist, (f) => { aendere(id, { frist: f }, 'aufgabe'); lesen?.zeige(); });
   fenster('aufgabe', 'Aufgabe', (schliesse) => {
     /** Knopf, der etwas ändert, das Fenster schließt und sich zurücknehmen lässt */
-    const knopf = (text, t, felder, meldung, klasse = 'gross') => h('button', { class: klasse, t, onclick: () => { const zurueck = aendern(felder()); schliesse(); sageKurz(meldung, zurueck); } }, text);
+    const knopf = (wort, t, felder, meldung, klasse = 'gross') => h('button', { class: klasse, t, onclick: () => { const zurueck = aendere(id, felder(), 'aufgabe'); schliesse(); sageKurz(meldung, zurueck); } }, wort);
     const jetzt = () => new Date().toISOString();
-    const knoepfe = h('div', { class: 'knoepfe' },
+    return [kopf('Aufgabe', schliesse), text, lesen,
       a.erledigt ? knopf('Wieder offen', 'wieder-offen', () => ({ erledigt: null }), 'Wieder offen.') : knopf('Erledigt', 'erledigt', () => ({ erledigt: jetzt() }), 'Erledigt.'),
-      a.woche ? knopf('Aus der Woche', 'aus-woche', () => ({ woche: false }), 'Nicht mehr in dieser Woche.', 'gross zweite') : knopf('In die Woche', 'in-woche', () => ({ woche: true }), 'Für diese Woche ausgewählt.', 'gross zweite'));
-    return [kopf('Aufgabe', schliesse), text, knoepfe, h('label', { class: 'notizblock' }, 'Notiz', notiz), wahl,
+      h('label', { class: 'notizblock' }, 'Notiz', notiz), frist,
       knopf('Aufgabe löschen', 'loeschen', () => ({ weg: jetzt() }), 'Gelöscht.', 'text loeschen')];
   }, { beimSchliessen: () => { document.removeEventListener('visibilitychange', beimVerlassen); sichere(); } });
   waechst(text);

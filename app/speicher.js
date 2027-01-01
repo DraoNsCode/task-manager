@@ -38,42 +38,17 @@ async function vorgang(laeden, art, tun, { selbst = false, nochmal = true } = {}
 export const lies = (name) => vorgang(['werte'], 'readonly', (l) => l('werte').get(name));
 export const merke = (name, wert) => vorgang(['werte'], 'readwrite', (l) => l('werte').put(wert, name));
 export const alleEintraege = () => vorgang(['eintraege'], 'readonly', (l) => l('eintraege').getAll());
-/**
- * Einträge und die Tagebuchzeilen dazu in einem Zug, auf Wunsch auch einzelne Werte.
- * Steht auf dem Gerät schon ein neuerer Eintrag, bleibt der. Mit nurOhne passiert nichts, wenn es diesen Wert schon gibt. Dann kommt false zurück.
- */
-export const schreibe = (eintraege, zeilen, werte = {}, nurOhne = null) => vorgang(['eintraege', 'tagebuch', 'werte'], 'readwrite', (l, fertig) => {
-  const aus = { result: true };
-  const los = () => {
-    for (const [name, wert] of Object.entries(werte)) l('werte').put(wert, name);
-    for (const z of zeilen) l('tagebuch').add(z);
-    let warten = eintraege.length;
-    if (!warten) fertig();
-    for (const e of eintraege) {
-      l('eintraege').get(e.id).onsuccess = ({ target: { result: da } }) => {
-        if (!da || da.z <= e.z) l('eintraege').put(e);
-        if (!--warten) fertig();
-      };
-    }
-  };
-  if (nurOhne) l('werte').get(nurOhne).onsuccess = ({ target: { result: da } }) => { if (da) { aus.result = false; fertig(); } else los(); };
-  else los();
-  return aus;
+/** Einträge und die Tagebuchzeilen dazu in einem Zug. Steht auf dem Gerät schon ein neuerer Eintrag, bleibt der. */
+export const schreibe = (eintraege, zeilen) => vorgang(['eintraege', 'tagebuch'], 'readwrite', (l, fertig) => {
+  for (const z of zeilen) l('tagebuch').add(z);
+  let warten = eintraege.length;
+  if (!warten) fertig();
+  for (const e of eintraege) {
+    l('eintraege').get(e.id).onsuccess = ({ target: { result: da } }) => {
+      if (!da || da.z <= e.z) l('eintraege').put(e);
+      if (!--warten) fertig();
+    };
+  }
 }, { selbst: true });
 export const tagebuchZeilen = (hoechstens) => vorgang(['tagebuch'], 'readonly', (l) => l('tagebuch').getAll(null, hoechstens));
 export const loescheZeilen = (nummern) => vorgang(['tagebuch'], 'readwrite', (l) => { for (const n of nummern) l('tagebuch').delete(n); });
-
-/** Liest aus der alten App, ohne dort etwas zu ändern oder anzulegen. Gibt es sie nicht, kommt null zurück. Bei einem Fehler versucht es die App beim nächsten Start noch einmal. */
-export const ausAlterDatenbank = (name) => new Promise((ok, fehler) => {
-  let fehlt = false;
-  const a = indexedDB.open('tageszettel');
-  a.onupgradeneeded = () => { fehlt = true; a.transaction.abort(); };
-  a.onerror = (e) => { e.preventDefault(); if (fehlt) ok(null); else fehler(a.error); };
-  a.onsuccess = () => {
-    const db = a.result;
-    if (!db.objectStoreNames.contains('werte')) { db.close(); return ok(null); }
-    const l = db.transaction('werte').objectStore('werte').get(name);
-    l.onsuccess = () => { db.close(); ok(l.result ?? null); };
-    l.onerror = () => { db.close(); fehler(l.error); };
-  };
-});

@@ -1,5 +1,6 @@
 // Hält Gerät und Datenbank gleich. Das Gerät führt, der Server hat die zweite Kopie und das Tagebuch.
 // Ohne Verbindung läuft die App genauso, nur ohne Sicherung. Das zeigt sie dann auch.
+import { FASSUNG } from './fassung.js';
 import { lies, loescheZeilen, merke, tagebuchZeilen } from './speicher.js';
 import { melde } from './tagebuch.js';
 import { allesOffen, offeneSaetze, sage, sichere, uebernimm } from './vorrat.js';
@@ -36,16 +37,17 @@ async function runde() {
   for (let i = 0; i < 100; i++) {
     const saetze = offeneSaetze().slice(0, AUF_EINMAL);
     const zeilen = await tagebuchZeilen(AUF_EINMAL);
-    const seit = (await lies('stand')) ?? 0;
+    // Nach jeder neuen Fassung kommt einmal alles vom Server: Was die alte nicht kannte, hat sie weggelassen.
+    const merk = await lies('stand'), bisher = merk?.bis ?? 0, seit = merk?.fassung === FASSUNG ? bisher : 0;
     const a = await frageAlsGeraet('abgleich', { seit, eintraege: saetze, zeilen: zeilen.map(({ nr, ...z }) => z) });
-    if (a.stand < seit) { // Der Server weiß weniger als früher. Dann bekommt er alles noch einmal.
+    if (a.stand < bisher) { // Der Server weiß weniger als früher. Dann bekommt er alles noch einmal.
       await allesOffen();
-      await merke('stand', 0);
-      melde('server_leer', { seit, stand: a.stand });
+      await merke('stand', null);
+      melde('server_leer', { seit: bisher, stand: a.stand });
       continue;
     }
     await uebernimm(saetze, a.eintraege);
-    await merke('stand', a.bis);
+    await merke('stand', { bis: a.bis, fassung: FASSUNG });
     await loescheZeilen(zeilen.map((z) => z.nr));
     if (saetze.length < AUF_EINMAL && zeilen.length < AUF_EINMAL && a.bis >= a.stand) return;
   }
@@ -97,7 +99,7 @@ export function sicherungsStand() {
   const teile = [zuletzt, offen && `${offen === 1 ? '1 Änderung' : `${offen} Änderungen`} offen`].filter(Boolean).join(', ');
   return { verbunden: true, text: zustand.fehler ? `${teile}. ${WORTE[zustand.fehler] ?? WORTE.server}` : teile };
 }
-/** Steht im Überblick, aber nur wenn wirklich etwas nicht stimmt */
+/** Steht unter dem Board, aber nur wenn wirklich etwas nicht stimmt */
 export function sicherungsHinweis() {
   if (!istVerbunden()) return 'Nur auf diesem Gerät gespeichert. Sicherung einrichten';
   if (!zustand.fehler || !offeneSaetze().length) return null;
@@ -109,7 +111,7 @@ export function sicherungsHinweis() {
 export async function verbinde(code) {
   const { schluessel } = await frage('koppeln', { code });
   await merke('schluessel', schluessel);
-  await merke('stand', 0);
+  await merke('stand', null);
   await allesOffen();
   zustand.schluessel = schluessel;
   zustand.fehler = null;

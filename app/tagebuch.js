@@ -4,7 +4,7 @@ import { FASSUNG } from './fassung.js';
 import { lies, merke, schreibe } from './speicher.js';
 
 let besuch = null; // { id, seit, erste, tiefe }
-export const lage = { bildschirm: 'ueberblick' };
+export const lage = { bildschirm: 'board' };
 
 export const neueZeile = (art, daten = {}, eintrag = null) => ({
   id: crypto.randomUUID(), zeit: new Date().toISOString(), besuch: besuch?.id ?? null, fassung: FASSUNG,
@@ -19,6 +19,8 @@ export function handlung(was) {
   besuch.erste = true;
   melde('erste_handlung', { was, ms: Date.now() - besuch.seit });
 }
+/** Ein Tipp zählt für beides: als erste Handlung und als Zeile */
+export function tipp(was) { handlung(was); melde('tipp', { was }); }
 export const seitOeffnen = () => (besuch ? Date.now() - besuch.seit : null);
 
 async function beginne(weg) {
@@ -58,7 +60,7 @@ export function starteTagebuch(weg) {
   // Jeder Tipp zählt, auch einer daneben: Er zeigt, wo jemand etwas erwartet hat.
   document.addEventListener('click', (e) => {
     const ziel = e.target.closest?.('[data-t]');
-    if (ziel) { handlung(ziel.dataset.t); melde('tipp', { was: ziel.dataset.t }); return; }
+    if (ziel) return tipp(ziel.dataset.t);
     if (!e.target.closest?.('button, input, textarea, a, label')) melde('tipp_daneben', { wo: e.target.closest?.('[data-ort]')?.dataset.ort ?? e.target.tagName?.toLowerCase() });
   }, true);
   addEventListener('error', (e) => melde('fehler', { text: String(e.message).slice(0, 300), ort: `${String(e.filename).split('/').pop()}:${e.lineno}` }));

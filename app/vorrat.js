@@ -1,6 +1,6 @@
 // Alle Einträge im Arbeitsspeicher. Jede Änderung landet zusammen mit ihrer Tagebuchzeile auf dem Gerät.
-import { ausAlterApp, freieFarbe, PLAN_ID, saeubere, vorhabenListe } from './regeln.js';
-import { alleEintraege, ausAlterDatenbank, lies, merke, schreibe } from './speicher.js';
+import { saeubere } from './regeln.js';
+import { alleEintraege, schreibe } from './speicher.js';
 import { melde, neueZeile } from './tagebuch.js';
 
 const vorrat = new Map(); // id -> { daten, z: zuletzt geändert (ms), offen: noch nicht auf dem Server }
@@ -9,7 +9,6 @@ export const lage = { geladen: false, gestoert: false };
 
 export const alle = () => [...vorrat.values()].map((e) => e.daten);
 export const finde = (id) => vorrat.get(id)?.daten ?? null;
-export const vorhabenVon = (a) => { const v = finde(a.vorhaben); return v && !v.weg ? v : null; };
 export const beiAenderung = (tun) => hoerer.add(tun);
 export const sage = (grund) => { for (const t of hoerer) t(grund); };
 
@@ -20,7 +19,6 @@ if (funk) funk.onmessage = () => liesNach().then((neu) => { if (neu) sage('ander
 export async function lade() {
   for (const e of await alleEintraege()) { const d = saeubere(e.daten); if (d) vorrat.set(d.id, { ...e, daten: d }); }
   lage.geladen = true;
-  if (!(await lies('umzug'))) await zieheUm();
 }
 /** Holt, was ein zweites Fenster auf demselben Gerät inzwischen gespeichert hat */
 export async function liesNach() {
@@ -31,17 +29,6 @@ export async function liesNach() {
   }
   return neu;
 }
-async function zieheUm() {
-  const [stand, wecker] = await Promise.all([ausAlterDatenbank('stand'), ausAlterDatenbank('wecker')]);
-  const { saetze, zeilen } = verbuche(ausAlterApp(stand).map((d) => [null, d]), 'umzug');
-  const werte = { umzug: { zeit: new Date().toISOString(), anzahl: saetze.length } };
-  if (wecker?.schluessel && !(await lies('schluessel'))) werte.schluessel = wecker.schluessel;
-  // Alles zusammen und nur einmal, auch nach einem Abbruch oder wenn zwei Fenster zugleich starten
-  if (!(await schreibe(saetze, zeilen, werte, 'umzug'))) return liesNach();
-  for (const s of saetze) vorrat.set(s.id, s);
-  lage.umgezogen = saetze.length;
-}
-
 /** Nur die Felder, die sich geändert haben */
 function unterschied(vorher, nachher) {
   const v = {}, n = {};
@@ -109,20 +96,6 @@ export function aendere(id, felder, wo) {
   const zurueck = Object.fromEntries(Object.keys(felder).map((k) => [k, vorher[k]]));
   return () => aendere(id, zurueck, 'zurueck');
 }
-export function neuesVorhaben(name, wo) {
-  const heisstSo = (v) => v.art === 'vorhaben' && v.name.toLocaleLowerCase('de') === name.trim().toLocaleLowerCase('de');
-  const gleich = vorhabenListe(alle()).find(heisstSo);
-  if (gleich) return gleich;
-  const geloescht = alle().filter((v) => heisstSo(v) && v.weg).sort((a, b) => b.weg.localeCompare(a.weg))[0];
-  if (geloescht) { aendere(geloescht.id, { weg: null }, wo); return finde(geloescht.id); } // sonst gäbe es nach dem Zurückholen zwei davon
-  return legeAn({ art: 'vorhaben', name, farbe: freieFarbe(alle()) }, wo);
-}
-export function merkePlanung() {
-  const jetzt = new Date().toISOString();
-  const vorher = finde(PLAN_ID);
-  anstossen([[vorher, saeubere({ id: PLAN_ID, art: 'plan', angelegt: vorher?.angelegt ?? jetzt, zuletzt: jetzt })]], 'planen');
-}
-
 // ---------- Für den Abgleich ----------
 
 /** Danach schickt der Abgleich jeden Eintrag noch einmal. */
@@ -140,12 +113,15 @@ export async function uebernimm(gesendet, empfangen) {
     const da = vorrat.get(g.id);
     if (da?.offen && da.z === g.z) saetze.set(g.id, { ...da, offen: false });
   }
-  let neues = 0;
+  let neues = 0, haken = 0;
   for (const e of empfangen) {
     const daten = saeubere({ ...e.daten, id: e.id });
     const da = saetze.get(e.id) ?? vorrat.get(e.id);
     if (!daten || (da && da.z >= e.z)) continue;
-    saetze.set(e.id, { id: e.id, daten, z: e.z, offen: false });
+    // Hat Claude dieselbe Aufgabe geändert, bevor ein Haken von hier gesichert war, gilt beides.
+    const hier = vorrat.get(e.id), gilt = hier?.offen && hier.daten.erledigt && !daten.erledigt && !daten.weg;
+    if (gilt) haken++;
+    saetze.set(e.id, gilt ? { id: e.id, daten: { ...daten, erledigt: hier.daten.erledigt }, z: Math.max(Date.now(), e.z + 1), offen: true } : { id: e.id, daten, z: e.z, offen: false });
     neues++;
   }
   if (!saetze.size) return 0;
@@ -156,6 +132,6 @@ export async function uebernimm(gesendet, empfangen) {
     if (rest.saetze.get(s.id)?.z <= s.z) rest.saetze.delete(s.id); // ist überholt
   }
   funk?.postMessage('neu');
-  if (neues) { melde('neues_vom_server', { anzahl: neues }); sage('server'); }
+  if (neues) { melde('neues_vom_server', { anzahl: neues }); sage(haken ? 'hier' : 'server'); } // „hier“ löst das Sichern aus
   return neues;
 }

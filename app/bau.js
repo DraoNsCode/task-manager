@@ -1,5 +1,4 @@
 // Kleine Helfer für die Oberfläche. Text kommt immer als Text hinein, nie als HTML.
-import { FARBEN, GRAU } from './regeln.js';
 import { merke } from './speicher.js';
 import { handlung, lage, melde } from './tagebuch.js';
 
@@ -11,16 +10,13 @@ export function h(art, eigen, ...kinder) {
     if (k.startsWith('on')) e.addEventListener(k.slice(2), w);
     else if (k === 't') e.dataset.t = w;
     else if (k === 'ort') e.dataset.ort = w;
-    else if (k === 'farbe') e.style.setProperty('--c', w);
     else if (['value', 'checked', 'disabled'].includes(k)) e[k] = w;
     else e.setAttribute(k, w === true ? '' : w);
   }
   e.append(...kinder.flat(9).filter((k) => k !== null && k !== undefined && k !== false));
   return e;
 }
-export const farbeVon = (v) => (v ? FARBEN[v.farbe] : GRAU);
-
-export function haken() {
+function haken() {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('viewBox', '0 0 24 24');
   s.setAttribute('aria-hidden', 'true');
@@ -30,11 +26,6 @@ export function haken() {
   return s;
 }
 export const kasten = (a, an, onclick) => h('button', { class: `kasten${an ? ' an' : ''}`, t: an ? 'haken-weg' : 'haken', 'data-i': `k${a.id}`, role: 'checkbox', 'aria-checked': String(an), 'aria-label': `${a.text}: erledigt`, onclick }, h('span', null, haken()));
-
-/** Ein Schalter wie „Diese Woche“ oder „Geht schnell“ */
-export const chip = (text, an, onclick, { farbe, t } = {}) => h('button', { type: 'button', class: `chip${an ? ' an' : ''}`, 'aria-pressed': String(an), farbe, t, onclick }, text);
-
-export function schalte(c, an) { c.classList.toggle('an', an); c.setAttribute('aria-pressed', String(an)); }
 
 /**
  * Hält Angefangenes fest, falls das iPhone die App beendet. Beim nächsten Start übernimmt es app.js.
@@ -59,7 +50,7 @@ export function entwurf(feld, liefere) {
   };
 }
 
-/** Öffnet ein Fenster über dem Überblick. fuelle(schliesse) liefert den Inhalt, beimSchliessen läuft genau einmal. */
+/** Öffnet ein Fenster über dem Board. fuelle(schliesse) liefert den Inhalt, beimSchliessen läuft genau einmal. */
 export function fenster(name, titel, fuelle, { art = 'seite', beimSchliessen } = {}) {
   const vorher = lage.bildschirm, seit = Date.now();
   let zu = false;
